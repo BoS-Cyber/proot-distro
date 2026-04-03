@@ -309,7 +309,10 @@ def get_emulator_args(distro_arch: str, device_arch: str) -> list:
         emu_path = _QEMU_BINS.get(distro_arch, "")
 
     if not emu_path:
-        msg(f"{C['BRED']}Error: no emulator known for architecture '{distro_arch}'.{C['RST']}")
+        msg()
+        msg(f"{C['BRED']}Error: DISTRO_ARCH has unknown value '{C['YELLOW']}{distro_arch}{C['BRED']}'. "
+            f"Valid values are: aarch64, arm, i686, riscv64, x86_64.{C['RST']}")
+        msg()
         sys.exit(1)
 
     if not os.path.isfile(emu_path) or not os.access(emu_path, os.X_OK):
@@ -939,7 +942,7 @@ def command_install(args, configs: dict) -> None:
             msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Checking integrity, please wait...{C['RST']}")
             actual = sha256_file(archive_path)
             if actual != checksum:
-                msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Integrity check failed. Try reinstalling.{C['RST']}")
+                msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Integrity checking failed. Try to redo installation again.{C['RST']}")
                 os.remove(archive_path)
                 _cleanup()
                 sys.exit(1)
@@ -973,8 +976,8 @@ def command_install(args, configs: dict) -> None:
 
         if not os.path.isdir(os.path.join(rootfs_dir, "etc")):
             msg()
-            msg(f"{C['BRED']}Error: the rootfs of '{install_name}' has unexpected structure (no /etc). "
-                f"Check tarball_strip in the config.{C['RST']}")
+            msg(f"{C['BRED']}Error: the rootfs of distribution '{C['YELLOW']}{install_name}{C['BRED']}' has unexpected structure "
+                f"(no /etc directory). Make sure that variable TARBALL_STRIP_OPT specified in distribution plug-in is correct.{C['RST']}")
             msg()
             _cleanup()
             sys.exit(1)
@@ -1075,7 +1078,7 @@ def command_remove(args, configs: dict) -> None:
         shutil.rmtree(rootfs_dir)
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Finished.{C['RST']}")
     except OSError as exc:
-        msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Finished with errors. Some files may not have been deleted: {exc}{C['RST']}")
+        msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Finished with errors. Some files probably were not deleted.{C['RST']}")
         sys.exit(1)
 
 
@@ -1153,7 +1156,7 @@ def command_rename(args, configs: dict) -> None:
     os.rename(orig_rootfs, new_rootfs)
 
     # Update proot link2symlink (l2s) symlinks that point into the old rootfs path.
-    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Updating PRoot link2symlink extension files (may take a while)...{C['RST']}")
+    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Updating PRoot link2symlink extension files (may take long time)...{C['RST']}")
     for dirpath, _dirs, filenames in os.walk(new_rootfs):
         for fname in filenames:
             fpath = os.path.join(dirpath, fname)
@@ -1295,7 +1298,7 @@ def command_login(args, configs: dict) -> None:
 
     if distro_name not in configs:
         msg()
-        msg(f"{C['BRED']}Error: unknown distribution '{C['YELLOW']}{distro_name}{C['BRED']}' was requested for login.{C['RST']}")
+        msg(f"{C['BRED']}Error: unknown distribution '{C['YELLOW']}{distro_name}{C['BRED']}' was requested for logging in.{C['RST']}")
         msg()
         msg(f"{C['CYAN']}View supported distributions by: {C['GREEN']}{PROGRAM_NAME} list{C['RST']}")
         msg()
@@ -1403,7 +1406,8 @@ def command_login(args, configs: dict) -> None:
     if not no_kill_on_exit:
         proot_args.append("--kill-on-exit")
     else:
-        msg(f"{C['BRED']}Warning: '--no-kill-on-exit' is enabled. Session will block until all processes exit.{C['RST']}")
+        msg(f"{C['BRED']}Warning: option '{C['YELLOW']}--no-kill-on-exit{C['BRED']}' is enabled. "
+            f"When exiting, your session will be blocked until all processes are terminated.{C['RST']}")
 
     if not no_link2symlink:
         proot_args.append("--link2symlink")
@@ -1580,8 +1584,8 @@ def command_backup(args, configs: dict) -> None:
     else:
         if sys.stdout.isatty():
             msg()
-            msg(f"{C['BRED']}Error: tarball cannot be printed to console. "
-                f"Use '--output' or pipe to another program.{C['RST']}")
+            msg(f"{C['BRED']}Error: tarball cannot be printed to console. Please use option "
+                f"'{C['YELLOW']}--output{C['BRED']}' to specify a file or use pipe for sending the output to another program.{C['RST']}")
             msg()
             sys.exit(1)
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Tarball will be written to stdout.{C['RST']}")
@@ -1607,7 +1611,7 @@ def command_backup(args, configs: dict) -> None:
             except OSError:
                 pass
 
-    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Archiving the rootfs and config...{C['RST']}")
+    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Archiving the rootfs and plug-in...{C['RST']}")
 
     configs_parent = os.path.dirname(DISTRO_CONFIGS_DIR)   # $PREFIX/etc
     configs_base   = os.path.basename(DISTRO_CONFIGS_DIR)  # proot-distro
@@ -1660,7 +1664,7 @@ def command_restore(args, configs: dict) -> None:
     else:
         if sys.stdin.isatty():
             msg()
-            msg(f"{C['BRED']}Error: no tarball specified and nothing is being piped via stdin.{C['RST']}")
+            msg(f"{C['BRED']}Error: tarball file path is not specified and it looks like nothing is being piped via stdin either.{C['RST']}")
             msg()
             sys.exit(1)
 
@@ -1671,7 +1675,7 @@ def command_restore(args, configs: dict) -> None:
 
     os.makedirs(INSTALLED_ROOTFS_DIR, exist_ok=True)
 
-    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Extracting distribution config and rootfs from tarball...{C['RST']}")
+    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Extracting distribution plug-in and rootfs from the tarball...{C['RST']}")
 
     if tarball:
         tar_cmd = ["tar", "-x", "--auto-compress", "--recursive-unlink",
@@ -1690,7 +1694,10 @@ def command_restore(args, configs: dict) -> None:
     else:
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Failure.{C['RST']}")
         msg()
-        msg(f"{C['BRED']}Failed to restore distribution. The tarball may be corrupted or not made by PRoot-Distro.{C['RST']}")
+        msg(f"{C['BRED']}Failed to restore distribution from the given tarball.{C['RST']}")
+        msg()
+        msg(f"{C['BRED']}Possibly that tarball was corrupted or not made by PRoot-Distro. "
+            f"Note that tarball piped to stdin must be decompressed.{C['RST']}")
         msg()
         sys.exit(1)
 
@@ -1757,7 +1764,7 @@ def command_copy(args, configs: dict) -> None:
 
     if not os.path.exists(src_path):
         msg()
-        msg(f"{C['BRED']}Error: source '{C['YELLOW']}{src}{C['BRED']}' does not exist.{C['RST']}")
+        msg(f"{C['BRED']}Error: can't copy '{C['YELLOW']}{src}{C['BRED']}' because file does not exist.{C['RST']}")
         msg()
         sys.exit(1)
 
@@ -1772,7 +1779,7 @@ def command_copy(args, configs: dict) -> None:
         except OSError as exc:
             msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Failure.{C['RST']}")
             msg()
-            msg(f"{C['BRED']}Error: unable to create directory '{dest_dir}': {exc}{C['RST']}")
+            msg(f"{C['BRED']}Error: unable to create directory at '{C['YELLOW']}{dest_dir}{C['BRED']}'.{C['RST']}")
             msg()
             sys.exit(1)
 
@@ -1794,7 +1801,10 @@ def command_copy(args, configs: dict) -> None:
     except OSError as exc:
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Failure.{C['RST']}")
         msg()
-        msg(f"{C['BRED']}Error: unable to {'move' if move_mode else 'copy'} to '{dest_path}': {exc}{C['RST']}")
+        if move_mode:
+            msg(f"{C['BRED']}Error: unable to move file into '{C['YELLOW']}{dest_path}{C['BRED']}'.{C['RST']}")
+        else:
+            msg(f"{C['BRED']}Error: unable to copy file into '{C['YELLOW']}{dest_path}{C['BRED']}'.{C['RST']}")
         msg()
         sys.exit(1)
 
@@ -1817,10 +1827,11 @@ def command_help(args, configs: dict) -> None:
     msg()
     msg(f"  {C['GREEN']}help         {C['CYAN']}- Show this help information.{C['RST']}")
     msg(f"  {C['GREEN']}backup       {C['CYAN']}- Backup a specified distribution.{C['RST']}")
-    msg(f"  {C['GREEN']}install      {C['CYAN']}- Install a specified distribution.{C['RST']}")
-    msg(f"  {C['GREEN']}list         {C['CYAN']}- List supported distributions and their status.{C['RST']}")
+    msg(f"  {C['GREEN']}install      {C['CYAN']}- Install a specified Linux distribution.{C['RST']}")
+    msg(f"  {C['GREEN']}list         {C['CYAN']}- List supported distributions and their{C['RST']}")
+    msg(f"                 {C['CYAN']}installation status.{C['RST']}")
     msg(f"  {C['GREEN']}login        {C['CYAN']}- Start login shell for the specified distribution.{C['RST']}")
-    msg(f"  {C['GREEN']}remove       {C['CYAN']}- Delete a specified distribution.{C['RST']}")
+    msg(f"  {C['GREEN']}remove       {C['CYAN']}- Delete a specified Linux distribution.{C['RST']}")
     msg(f"                 {C['RED']}WARNING: this command destroys data!{C['RST']}")
     msg(f"  {C['GREEN']}rename       {C['CYAN']}- Rename installed distribution.{C['RST']}")
     msg(f"  {C['GREEN']}reset        {C['CYAN']}- Reinstall from scratch a specified distribution.{C['RST']}")
@@ -2050,8 +2061,8 @@ def main() -> None:
     # Warn if running as root.
     if os.getuid() == 0:
         msg()
-        msg(f"{C['BRED']}Warning: {PROGRAM_NAME} should not be run as root. "
-            f"Do not report bugs about messed-up Termux environments or data loss.{C['RST']}")
+        msg(f"{C['BRED']}Warning: {PROGRAM_NAME} should not be executed as root user. "
+            f"Do not send bug reports about messed up Termux environment, lost data and bricked devices.{C['RST']}")
         msg()
 
     # Warn if running inside proot (nested proot).
@@ -2065,7 +2076,7 @@ def main() -> None:
                             for tline in tfh:
                                 if tline.startswith("Name:") and "proot" in tline:
                                     msg()
-                                    msg(f"{C['BRED']}Error: {PROGRAM_NAME} should not be run under PRoot.{C['RST']}")
+                                    msg(f"{C['BRED']}Error: {PROGRAM_NAME} should not be executed under PRoot.{C['RST']}")
                                     msg()
                                     sys.exit(1)
                     break
