@@ -2,7 +2,9 @@
 """
 Build Linux rootfs tarballs from a YAML configuration file.
 
-Usage: build-rootfs.py <path-to-yaml>
+Usage: bootstrap-rootfs.py <path-to-yaml>
+
+Created with Claude Code (https://claude.ai/code).
 """
 
 import argparse
