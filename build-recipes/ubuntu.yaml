@@ -1,0 +1,15 @@
+name: "Ubuntu"
+name_slug: "ubuntu"
+description: "User-friendly distribution based on Debian."
+version: "questing"
+
+architectures:
+  - arm64
+  - armhf
+  - i386
+  - amd64
+
+bootstrap_method: "mmdebstrap"
+mmdebstrap_variant: "apt"
+mmdebstrap_components: "main,universe,multiverse"
+mmdebstrap_include_pkgs: "locales,passwd,software-properties-common"
