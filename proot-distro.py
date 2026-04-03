@@ -2077,8 +2077,15 @@ def main() -> None:
         command_help(None, configs)
         sys.exit(0)
 
-    # Strip -- separator if present at the top level (for login command compatibility).
     raw_args = sys.argv[1:]
+
+    # Intercept subcommand-level --help/-h before argparse runs, so that
+    # missing required positionals don't produce an error instead of help.
+    if len(raw_args) >= 2 and raw_args[1] in ("-h", "--help"):
+        cmd = _ALIAS_TO_CANONICAL.get(raw_args[0], raw_args[0])
+        if cmd in _HELP_COMMANDS:
+            _HELP_COMMANDS[cmd]()
+            sys.exit(0)
 
     parser = build_parser()
     args, _ = parser.parse_known_args(raw_args)
