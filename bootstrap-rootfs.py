@@ -6,6 +6,7 @@ Usage: build-rootfs.py <path-to-yaml>
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -378,6 +379,50 @@ def build_for_arch(
 
 
 # ---------------------------------------------------------------------------
+# proot-distro config generation
+# ---------------------------------------------------------------------------
+
+def sha256_file(path: str) -> str:
+    """Return the hex SHA-256 digest of the file at *path*."""
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def generate_pd_config(
+    output_path: str,
+    name: str,
+    description: str,
+    version: str,
+    built_archs: list[tuple[str, str, str]],  # (deployed_arch, tarball_url, sha256)
+    post_install_automation: str,
+) -> None:
+    """Write a proot-distro distribution YAML config to *output_path*."""
+    lines = [
+        f'name: "{name}"',
+        f'description: "{description}"',
+        f'version: "{version}"',
+        '',
+        'architectures:',
+    ]
+    for deployed_arch, url, checksum in built_archs:
+        lines.append(f'  - {deployed_arch}: "{url}"')
+        lines.append(f'    checksum: "{checksum}"')
+
+    if post_install_automation and post_install_automation.strip():
+        lines.append('')
+        lines.append('post_install_automation: |')
+        for line in post_install_automation.splitlines():
+            lines.append(f'  {line}')
+
+    lines.append('')
+    with open(output_path, 'w') as fh:
+        fh.write('\n'.join(lines))
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
@@ -397,6 +442,18 @@ def main() -> None:
         action='append',
         dest='selected_archs',
         help='Only build for this architecture (can be specified multiple times; default: all)',
+    )
+    parser.add_argument(
+        '--generate-pd-config',
+        action='store_true',
+        help='Generate a proot-distro distribution YAML config alongside the rootfs tarballs',
+    )
+    parser.add_argument(
+        '--pd-config-base-url',
+        metavar='URL',
+        default='https://example.com/proot-distro',
+        help='Base URL for rootfs tarball links in the generated proot-distro config '
+             '(default: https://example.com/proot-distro)',
     )
     args = parser.parse_args()
 
@@ -418,9 +475,12 @@ def main() -> None:
         print(f"Error: YAML file is missing required field(s): {', '.join(missing)}", file=sys.stderr)
         sys.exit(1)
 
+    name: str = config.get('name', '')
+    description: str = config.get('description', '')
     version: str = str(config['version'])
     bootstrap_method: str = config.get('bootstrap_method', 'rootfs') or 'rootfs'
     chroot_script: str = config.get('chroot_script', '') or ''
+    post_install_automation: str = config.get('post_install_automation', '') or ''
     name_slug: str = config.get('name_slug', 'rootfs')
 
     _SUPPORTED_METHODS = ('rootfs', 'mmdebstrap', 'oci_container')
@@ -499,6 +559,32 @@ def main() -> None:
         else:
             print(f"  [FAIL] {arch}")
             all_ok = False
+
+    # proot-distro config generation.
+    if args.generate_pd_config:
+        base_url = args.pd_config_base_url.rstrip('/')
+        built_archs = []
+        for arch, out in results:
+            if out is None:
+                continue
+            deployed_arch = get_deployed_arch(arch)
+            tarball_filename = os.path.basename(out)
+            checksum = sha256_file(out)
+            built_archs.append((deployed_arch, f"{base_url}/{tarball_filename}", checksum))
+
+        if built_archs:
+            pd_config_path = os.path.join(output_dir, f"{name_slug}.yaml")
+            generate_pd_config(
+                output_path=pd_config_path,
+                name=name,
+                description=description,
+                version=version,
+                built_archs=built_archs,
+                post_install_automation=post_install_automation,
+            )
+            print(f"\nproot-distro config written to: {pd_config_path}")
+        else:
+            print("\nNo successful builds; skipping proot-distro config generation.", file=sys.stderr)
 
     sys.exit(0 if all_ok else 1)
 
