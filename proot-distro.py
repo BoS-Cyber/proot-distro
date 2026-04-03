@@ -19,6 +19,9 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 
 try:
@@ -600,25 +603,27 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
-def download_file(url: str, dest: str) -> None:
-    """Download *url* to *dest* using curl with retry logic."""
+def download_file(url: str, dest: str, max_retries: int = 5, retry_delay: int = 5) -> None:
+    """Download *url* to *dest* with redirect following and retry logic."""
     tmp = dest + ".tmp"
-    try:
-        subprocess.run(
-            ["curl", "--disable", "--fail", "--retry", "5",
-             "--retry-connrefused", "--retry-delay", "5",
-             "--location", "--output", tmp, url],
-            check=True,
-        )
-    except subprocess.CalledProcessError:
+    for attempt in range(max_retries):
         try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        msg()
-        msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Download failure, please check your network connection.{C['RST']}")
-        raise
-    os.replace(tmp, dest)
+            req = urllib.request.Request(url, headers={"User-Agent": f"proot-distro/{PROGRAM_VERSION}"})
+            with urllib.request.urlopen(req) as resp, open(tmp, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+            os.replace(tmp, dest)
+            return
+        except (urllib.error.URLError, OSError) as exc:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            if attempt < max_retries - 1:
+                time.sleep(retry_delay)
+            else:
+                msg()
+                msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Download failure, please check your network connection.{C['RST']}")
+                raise RuntimeError(f"Failed to download {url}: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
