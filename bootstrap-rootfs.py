@@ -190,6 +190,47 @@ _OCI_ARCH_MAP: dict[str, str] = {
 }
 
 
+# Mapping from raw (YAML/build) architecture names to canonical deployed names
+# used in output filenames.  Raw architecture names are kept as-is throughout
+# the build (URLs, mmdebstrap, OCI manifest selection, DISTRIBUTION_ARCH env).
+_DEPLOYED_ARCH_MAP: dict[str, str] = {
+    # aarch64
+    'aarch64':  'aarch64',
+    'arm64':    'aarch64',
+    'arm64v8':  'aarch64',
+    # arm
+    'arm':      'arm',
+    'armel':    'arm',
+    'armhf':    'arm',
+    'armhfp':   'arm',
+    'armv7':    'arm',
+    'armv7l':   'arm',
+    'armv7a':   'arm',
+    'armv8l':   'arm',
+    # i686
+    '386':      'i686',
+    'i386':     'i686',
+    'i686':     'i686',
+    'x86':      'i686',
+    # x86_64
+    'amd64':    'x86_64',
+    'x86_64':   'x86_64',
+    # riscv64
+    'riscv64':  'riscv64',
+}
+
+
+def get_deployed_arch(arch: str) -> str:
+    """Return the canonical deployed architecture name for output filenames."""
+    deployed = _DEPLOYED_ARCH_MAP.get(arch)
+    if deployed is None:
+        raise ValueError(
+            f"No deployed architecture mapping for '{arch}'. "
+            f"Add it to _DEPLOYED_ARCH_MAP."
+        )
+    return deployed
+
+
 def _bootstrap_oci_container(rootfs_dir: str, arch: str, url: str) -> None:
     """Bootstrap a rootfs from an OCI Image Layout Tarball (.oci.tar)."""
     tmpdir = os.path.dirname(rootfs_dir)
@@ -252,11 +293,12 @@ def build_for_arch(
     mmdebstrap_include_pkgs: str = '',
 ) -> str:
     """Build a rootfs tarball for a single architecture. Returns the output path."""
-    output_name = f"{name_slug}_{version}_{arch}_rootfs.tar.xz"
+    deployed_arch = get_deployed_arch(arch)
+    output_name = f"{name_slug}_{version}_{deployed_arch}_rootfs.tar.xz"
     output_path = os.path.join(output_dir, output_name)
 
     print(f"\n{'='*60}")
-    print(f"  Architecture     : {arch}")
+    print(f"  Architecture     : {arch} → {deployed_arch}")
     print(f"  Bootstrap method : {bootstrap_method}")
     if bootstrap_method in ('rootfs', 'oci_container'):
         url = expand_placeholders(bootstrap_url_template, version, arch)
