@@ -4,11 +4,10 @@ description: "Flexible rolling-release distribution emphasizing DIY philosophy. 
 version: "2026.04.03"
 
 architectures:
-  - aarch64
-  - armv7
+  - aarch64: "http://os.archlinuxarm.org/os/ArchLinuxARM-${architecture}-latest.tar.gz"
+  - armv7: "http://os.archlinuxarm.org/os/ArchLinuxARM-${architecture}-latest.tar.gz"
 
 bootstrap_method: rootfs
-bootstrap_url: http://os.archlinuxarm.org/os/ArchLinuxARM-${architecture}-latest.tar.gz
 
 chroot_script: |
   # Disable sandboxing for compatibility with proot.

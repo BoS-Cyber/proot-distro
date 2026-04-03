@@ -280,6 +280,26 @@ def _bootstrap_oci_container(rootfs_dir: str, arch: str, url: str) -> None:
         )
 
 
+def _parse_architectures(raw: list) -> list[tuple[str, str]]:
+    """Parse the architectures list from YAML into (arch, url_template) pairs.
+
+    Each entry is either a plain string (no URL) or a single-key dict
+    mapping an architecture name to a URL template.
+    """
+    result = []
+    for entry in raw:
+        if isinstance(entry, str):
+            result.append((entry, ''))
+        elif isinstance(entry, dict):
+            if len(entry) != 1:
+                raise ValueError(f"Architecture entry must have exactly one key, got: {entry}")
+            arch, url = next(iter(entry.items()))
+            result.append((str(arch), str(url)))
+        else:
+            raise ValueError(f"Unexpected architecture entry type {type(entry).__name__}: {entry}")
+    return result
+
+
 def build_for_arch(
     arch: str,
     version: str,
@@ -287,7 +307,7 @@ def build_for_arch(
     chroot_script: str,
     name_slug: str,
     output_dir: str,
-    bootstrap_url_template: str = '',
+    bootstrap_url: str = '',
     mmdebstrap_variant: str = 'minbase',
     mmdebstrap_components: str = 'main',
     mmdebstrap_include_pkgs: str = '',
@@ -301,7 +321,7 @@ def build_for_arch(
     print(f"  Architecture     : {arch} → {deployed_arch}")
     print(f"  Bootstrap method : {bootstrap_method}")
     if bootstrap_method in ('rootfs', 'oci_container'):
-        url = expand_placeholders(bootstrap_url_template, version, arch)
+        url = expand_placeholders(bootstrap_url, version, arch)
         print(f"  Bootstrap URL    : {url}")
     print(f"  Output           : {output_path}")
     print(f"{'='*60}")
@@ -399,7 +419,6 @@ def main() -> None:
         sys.exit(1)
 
     version: str = str(config['version'])
-    architectures: list[str] = [str(a) for a in config['architectures']]
     bootstrap_method: str = config.get('bootstrap_method', 'rootfs') or 'rootfs'
     chroot_script: str = config.get('chroot_script', '') or ''
     name_slug: str = config.get('name_slug', 'rootfs')
@@ -409,12 +428,19 @@ def main() -> None:
         print(f"Error: unsupported bootstrap_method '{bootstrap_method}' (expected: {', '.join(_SUPPORTED_METHODS)})", file=sys.stderr)
         sys.exit(1)
 
-    bootstrap_url: str = ''
-    if bootstrap_method in ('rootfs', 'oci_container'):
-        if 'bootstrap_url' not in config:
-            print(f"Error: 'bootstrap_url' is required when bootstrap_method is '{bootstrap_method}'", file=sys.stderr)
+    try:
+        arch_entries: list[tuple[str, str]] = _parse_architectures(config['architectures'])
+    except (ValueError, TypeError) as exc:
+        print(f"Error: invalid 'architectures' field: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    # Validate that URL-requiring methods have a URL for every architecture,
+    # and that mmdebstrap entries are plain (no URL needed).
+    url_required = bootstrap_method in ('rootfs', 'oci_container')
+    for arch, url in arch_entries:
+        if url_required and not url:
+            print(f"Error: architecture '{arch}' has no URL (required for bootstrap_method '{bootstrap_method}')", file=sys.stderr)
             sys.exit(1)
-        bootstrap_url = config['bootstrap_url']
 
     mmdebstrap_variant: str = str(config.get('mmdebstrap_variant', 'minbase') or 'minbase')
     mmdebstrap_components: str = str(config.get('mmdebstrap_components', 'main') or 'main')
@@ -423,27 +449,28 @@ def main() -> None:
     output_dir = os.path.abspath(args.output_dir)
     os.makedirs(output_dir, exist_ok=True)
 
+    all_arch_names = [arch for arch, _ in arch_entries]
     if args.selected_archs:
-        unknown = set(args.selected_archs) - set(architectures)
+        unknown = set(args.selected_archs) - set(all_arch_names)
         if unknown:
             print(
                 f"Error: requested architecture(s) not in YAML: {', '.join(sorted(unknown))}",
                 file=sys.stderr,
             )
             sys.exit(1)
-        build_archs = [a for a in architectures if a in args.selected_archs]
+        build_entries = [(arch, url) for arch, url in arch_entries if arch in args.selected_archs]
     else:
-        build_archs = architectures
+        build_entries = arch_entries
 
     print(f"Configuration     : {yaml_path}")
     print(f"Version           : {version}")
     print(f"Bootstrap method  : {bootstrap_method}")
-    print(f"Architectures     : {', '.join(build_archs)}")
+    print(f"Architectures     : {', '.join(arch for arch, _ in build_entries)}")
     print(f"Output dir        : {output_dir}")
 
     results: list[tuple[str, str | None]] = []  # (arch, output_path_or_None)
 
-    for arch in build_archs:
+    for arch, bootstrap_url in build_entries:
         try:
             out = build_for_arch(
                 arch=arch,
@@ -452,7 +479,7 @@ def main() -> None:
                 chroot_script=chroot_script,
                 name_slug=name_slug,
                 output_dir=output_dir,
-                bootstrap_url_template=bootstrap_url,
+                bootstrap_url=bootstrap_url,
                 mmdebstrap_variant=mmdebstrap_variant,
                 mmdebstrap_components=mmdebstrap_components,
                 mmdebstrap_include_pkgs=mmdebstrap_include_pkgs,
