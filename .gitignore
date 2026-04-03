@@ -1,2 +1,3 @@
 /rootfs/*
+__pycache__
 *.swp
