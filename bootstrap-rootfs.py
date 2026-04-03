@@ -252,7 +252,7 @@ def build_for_arch(
     mmdebstrap_include_pkgs: str = '',
 ) -> str:
     """Build a rootfs tarball for a single architecture. Returns the output path."""
-    output_name = f"{name_slug}-{version}-{arch}-rootfs.tar.xz"
+    output_name = f"{name_slug}_{version}_{arch}_rootfs.tar.xz"
     output_path = os.path.join(output_dir, output_name)
 
     print(f"\n{'='*60}")
