@@ -58,15 +58,14 @@ jobs:
 
       - name: Build distribution rootfs
         run: |
-          distros_to_be_built=$(cat ./distributions.txt)
-          for d in ${distros_to_be_built}; do
-            # check if a specified distribution build recipe exists in case for workflow dispatch inputs
-            if [ ! -f ./distro-build/${d}.sh ]; then
-              echo "Cannot build distribution ${d}: ./distro-build/${d}.sh: no such file exist"
+          for d in $(cat ./distributions.txt); do
+            if [ ! -f "./build-recipes/${d}.yaml" ]; then
+              echo "Cannot build distribution ${d}: ./build-recipes/${d}.yaml: no such file exist"
               exit 2
             fi
+            mkdir -p rootfs
+            ./bootstrap-rootfs.py -o ./rootfs "./build-recipes/${d}.yaml"
           done
-          ./bootstrap-rootfs.sh ${distros_to_be_built}
 
       - name: Check
         run: |
@@ -74,35 +73,3 @@ jobs:
             echo "No tarballs in ./rootfs/ directory"
             exit 1
           fi
-
-      - name: Upload to web server
-        run: |
-          echo "${{ secrets.SSH_RSYNC_SECRET_KEY }}" > identity
-          chmod 600 identity
-
-          mkdir -p "${HOME}"/.ssh
-          echo "${{ secrets.SSH_RSYNC_KNOWN_HOSTS }}" > "${HOME}"/.ssh/known_hosts
-          chmod 600 "${HOME}"/.ssh/known_hosts
-
-          rsync -e "ssh -p ${{ secrets.SSH_RSYNC_PORT }} -i ./identity" \
-            -rvt --include "*-pd-*.tar.xz" --exclude "*" \
-            ./rootfs/ \
-            "${{ secrets.SSH_RSYNC_USERNAME }}@${{ secrets.SSH_RSYNC_IP }}":/
-
-
-      - name: Commit plugin update
-        run: |
-          git config user.name "Termux Github Actions"
-          git config user.email "contact@termux.dev"
-
-          echo "--------------------------------"
-          echo "Git status"
-          echo "--------------------------------"
-          git status
-          echo "--------------------------------"
-
-          git add ./distro-plugins/*.sh
-          git commit -m "[skip ci] update plugin scripts"
-
-          git pull --rebase
-          git push
