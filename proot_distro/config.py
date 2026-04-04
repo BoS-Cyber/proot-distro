@@ -15,6 +15,35 @@ from proot_distro.constants import DISTRO_CONFIGS_DIR
 _BUNDLED_CONFIGS_DIR = os.path.join(os.path.dirname(__file__), "configs")
 from proot_distro.colors import C, msg
 
+_PLACEHOLDER_RE = re.compile(r'\$\{([^}]+)\}')
+
+
+def _expand_var(expr: str, version: str, architecture: str) -> str:
+    if expr == "architecture":
+        return architecture
+    if expr == "version":
+        return version
+    if expr.startswith("version:"):
+        parts = expr.split(":")
+        try:
+            offset = int(parts[1])
+            if len(parts) >= 3:
+                return version[offset:offset + int(parts[2])]
+            return version[offset:]
+        except (IndexError, ValueError) as exc:
+            msg(f"{C['BRED']}Warning: invalid version slice '${{{expr}}}': {exc}{C['RST']}")
+            return f"${{{expr}}}"
+    msg(f"{C['BRED']}Warning: unknown placeholder '${{{expr}}}' — left unexpanded{C['RST']}")
+    return f"${{{expr}}}"
+
+
+def expand_url(url: str, version: str, architecture: str) -> str:
+    """Expand ${version}, ${version:offset:length}, and ${architecture} in a URL."""
+    return _PLACEHOLDER_RE.sub(
+        lambda m: _expand_var(m.group(1), version, architecture),
+        url,
+    )
+
 
 @dataclass
 class ArchEntry:

@@ -16,7 +16,7 @@ from proot_distro.constants import (
     _SAVED_LD_PRELOAD,
 )
 from proot_distro.colors import C, msg
-from proot_distro.config import load_config, _write_yaml
+from proot_distro.config import load_config, _write_yaml, expand_url
 from proot_distro.arch import get_device_cpu_arch, get_distro_arch_override
 from proot_distro.sysdata import setup_fake_sysdata
 from proot_distro.download import sha256_file, download_file
@@ -202,7 +202,9 @@ def command_install(args, configs: dict) -> None:
         sys.exit(1)
 
     # Allow env override of URL/checksum.
-    url = os.environ.get("PD_OVERRIDE_TARBALL_URL", "") or arch_entry.url
+    url = os.environ.get("PD_OVERRIDE_TARBALL_URL", "") or expand_url(
+        arch_entry.url, cfg.version, distro_arch
+    )
     checksum = os.environ.get("PD_OVERRIDE_TARBALL_SHA256", "") or arch_entry.checksum
     if os.environ.get("PD_OVERRIDE_TARBALL_URL"):
         checksum = os.environ.get("PD_OVERRIDE_TARBALL_SHA256", "")
