@@ -1,8 +1,10 @@
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import zipfile
 
 import yaml
 
@@ -28,6 +30,61 @@ from proot_distro.rootfs import (
 )
 
 _ALIAS_RE = re.compile(r'^[a-z0-9][a-z0-9_.+\-]*$')
+
+
+def _detect_archive_type(path: str) -> str:
+    """Return 'zip' or 'tar' based on file magic bytes."""
+    try:
+        with open(path, "rb") as fh:
+            magic = fh.read(4)
+        if magic == b'PK\x03\x04':
+            return "zip"
+    except OSError:
+        pass
+    return "tar"
+
+
+def _extract_zip(archive_path: str, rootfs_dir: str, strip: int, l2s_dir: str) -> None:  # noqa: ARG001
+    """Extract a ZIP archive into rootfs_dir, handling symlinks and permissions."""
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        for info in zf.infolist():
+            parts = [p for p in info.filename.split("/") if p]
+            if strip:
+                if len(parts) <= strip:
+                    continue
+                parts = parts[strip:]
+            if not parts:
+                continue
+            if parts[0] == "dev":
+                continue
+
+            name = "/".join(parts)
+            dest = os.path.join(rootfs_dir, name)
+            attr = info.external_attr >> 16
+
+            if stat.S_ISLNK(attr):
+                target = zf.read(info.filename).decode("utf-8", errors="replace")
+                parent = os.path.dirname(dest)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                if os.path.lexists(dest):
+                    os.remove(dest)
+                os.symlink(target, dest)
+                continue
+
+            if info.filename.endswith("/") or stat.S_ISDIR(attr):
+                os.makedirs(dest, exist_ok=True)
+                continue
+
+            parent = os.path.dirname(dest)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with zf.open(info) as src, open(dest, "wb") as fh:
+                shutil.copyfileobj(src, fh)
+            if attr:
+                mode = stat.S_IMODE(attr)
+                if mode:
+                    os.chmod(dest, mode)
 
 
 def _validate_alias(alias: str) -> bool:
@@ -141,28 +198,31 @@ def command_install(args, configs: dict) -> None:
 
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Extracting rootfs, please wait...{C['RST']}")
 
-        tar_cmd = [
-            "proot", "--link2symlink",
-            "tar", "-C", rootfs_dir,
-            "--warning=no-unknown-keyword",
-            "--delay-directory-restore",
-            "--preserve-permissions",
-        ]
-        if cfg.tarball_strip:
-            tar_cmd.append(f"--strip={cfg.tarball_strip}")
-        tar_cmd += ["-xf", archive_path, "--exclude=dev"]
+        if _detect_archive_type(archive_path) == "zip":
+            _extract_zip(archive_path, rootfs_dir, cfg.tarball_strip, l2s_dir)
+        else:
+            tar_cmd = [
+                "proot", "--link2symlink",
+                "tar", "-C", rootfs_dir,
+                "--warning=no-unknown-keyword",
+                "--delay-directory-restore",
+                "--preserve-permissions",
+            ]
+            if cfg.tarball_strip:
+                tar_cmd.append(f"--strip={cfg.tarball_strip}")
+            tar_cmd += ["-xf", archive_path, "--exclude=dev"]
 
-        env = os.environ.copy()
-        env.pop("LD_PRELOAD", None)
-        env["PROOT_L2S_DIR"] = l2s_dir
+            env = os.environ.copy()
+            env.pop("LD_PRELOAD", None)
+            env["PROOT_L2S_DIR"] = l2s_dir
 
-        proc = subprocess.run(tar_cmd, env=env, capture_output=True, text=True)
-        # Suppress noisy linkerconfig warnings.
-        for line in proc.stderr.splitlines():
-            if "/linkerconfig/" not in line:
-                msg(line)
-        if _SAVED_LD_PRELOAD:
-            os.environ["LD_PRELOAD"] = _SAVED_LD_PRELOAD
+            proc = subprocess.run(tar_cmd, env=env, capture_output=True, text=True)
+            # Suppress noisy linkerconfig warnings.
+            for line in proc.stderr.splitlines():
+                if "/linkerconfig/" not in line:
+                    msg(line)
+            if _SAVED_LD_PRELOAD:
+                os.environ["LD_PRELOAD"] = _SAVED_LD_PRELOAD
 
         if not os.path.isdir(os.path.join(rootfs_dir, "etc")):
             msg()
