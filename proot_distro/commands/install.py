@@ -128,13 +128,14 @@ def command_install(args, configs: dict) -> None:
             download_file(url, archive_path)
 
         if checksum:
-            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Checking integrity, please wait...{C['RST']}")
+            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Verifying rootfs checksum...{C['RST']}")
             actual = sha256_file(archive_path)
             if actual != checksum:
-                msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Integrity checking failed. Try to redo installation again.{C['RST']}")
+                msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Verification failure: downloaded file is corrupted.{C['RST']}")
                 os.remove(archive_path)
                 _cleanup()
                 sys.exit(1)
+            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Integrity check passed.{C['RST']}")
         else:
             msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Integrity checking of downloaded rootfs has been disabled.{C['RST']}")
 
