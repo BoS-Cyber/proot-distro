@@ -4,8 +4,8 @@ description: "A free and open-source clone of Red Hat Enterprise Linux, 100% bug
 version: "10.1"
 
 architectures:
-  - aarch64: "https://download.rockylinux.org/pub/rocky/${version}/images/aarch64/Rocky-${version:0:2}-Container-Minimal.latest.${architecture}.tar.xz"
-  - x86_64: "https://download.rockylinux.org/pub/rocky/${version}/images/aarch64/Rocky-${version:0:2}-Container-Minimal.latest.${architecture}.tar.xz"
+  - aarch64: "https://download.rockylinux.org/pub/rocky/${version}/images/${architecture}/Rocky-${version:0:2}-Container-Minimal.latest.${architecture}.tar.xz"
+  - x86_64: "https://download.rockylinux.org/pub/rocky/${version}/images/${architecture}/Rocky-${version:0:2}-Container-Minimal.latest.${architecture}.tar.xz"
 
 bootstrap_method: oci_container
 
