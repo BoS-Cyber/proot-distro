@@ -147,6 +147,9 @@ def command_login(args, configs: dict) -> None:
         msg()
         sys.exit(1)
 
+    cfg = configs[distro_name]
+    distro_type = cfg.distro_type
+
     login_user = getattr(args, "user", "root") or "root"
     kernel_release = getattr(args, "kernel", DEFAULT_FAKE_KERNEL_RELEASE) or DEFAULT_FAKE_KERNEL_RELEASE
     hostname = getattr(args, "hostname", "localhost") or "localhost"
@@ -163,30 +166,82 @@ def command_login(args, configs: dict) -> None:
     extra_env = getattr(args, "env", []) or []
     login_cmd = getattr(args, "login_cmd", []) or []
 
-    # Validate user and read passwd fields.
-    passwd_path = os.path.join(rootfs, "etc", "passwd")
-    if not os.path.isfile(passwd_path):
-        msg(f"{C['BRED']}Error: the selected distribution doesn't have /etc/passwd.{C['RST']}")
-        sys.exit(1)
+    # Constants for the Termux filesystem layout inside the distro rootfs.
+    _TERMUX_FILES = "/data/data/com.termux/files"
+    _TERMUX_USR = f"{_TERMUX_FILES}/usr"
+    _TERMUX_HOME_INNER = f"{_TERMUX_FILES}/home"
 
-    if not any(l.startswith(f"{login_user}:") for l in open(passwd_path)):
-        msg(f"{C['BRED']}Error: no user '{C['YELLOW']}{login_user}{C['BRED']}' defined in /etc/passwd.{C['RST']}")
-        sys.exit(1)
+    if distro_type == "termux":
+        if not login_wd:
+            login_wd = _TERMUX_HOME_INNER
+        inner = [
+            f"{_TERMUX_USR}/bin/env",
+            f"HOME={_TERMUX_HOME_INNER}",
+            f"PATH={_TERMUX_USR}/bin",
+            f"PREFIX={_TERMUX_USR}",
+            f"TMPDIR={_TERMUX_USR}/tmp",
+            f"{_TERMUX_USR}/bin/login",
+        ]
+        if login_cmd:
+            inner += ["-c", shlex.join(login_cmd)]
+        login_uid = login_gid = login_home = None
+    else:
+        # Validate user and read passwd fields.
+        passwd_path = os.path.join(rootfs, "etc", "passwd")
+        if not os.path.isfile(passwd_path):
+            msg(f"{C['BRED']}Error: the selected distribution doesn't have /etc/passwd.{C['RST']}")
+            sys.exit(1)
 
-    login_uid = _read_passwd_field(rootfs, login_user, 2)
-    login_gid = _read_passwd_field(rootfs, login_user, 3)
-    login_home = _read_passwd_field(rootfs, login_user, 5)
-    login_shell = _read_passwd_field(rootfs, login_user, 6)
+        if not any(l.startswith(f"{login_user}:") for l in open(passwd_path)):
+            msg(f"{C['BRED']}Error: no user '{C['YELLOW']}{login_user}{C['BRED']}' defined in /etc/passwd.{C['RST']}")
+            sys.exit(1)
 
-    if not login_uid:
-        msg(f"{C['BRED']}Error: failed to retrieve UID for user '{login_user}'.{C['RST']}")
-        sys.exit(1)
-    if not login_home:
-        login_home = f"/home/{login_user}" if login_user != "root" else "/root"
-    if not login_wd:
-        login_wd = login_home
-    if not login_shell:
-        login_shell = "/bin/sh"
+        login_uid = _read_passwd_field(rootfs, login_user, 2)
+        login_gid = _read_passwd_field(rootfs, login_user, 3)
+        login_home = _read_passwd_field(rootfs, login_user, 5)
+        login_shell = _read_passwd_field(rootfs, login_user, 6)
+
+        if not login_uid:
+            msg(f"{C['BRED']}Error: failed to retrieve UID for user '{login_user}'.{C['RST']}")
+            sys.exit(1)
+        if not login_home:
+            login_home = f"/home/{login_user}" if login_user != "root" else "/root"
+        if not login_wd:
+            login_wd = login_home
+        if not login_shell:
+            login_shell = "/bin/sh"
+
+        # Update /etc/environment with current Android vars.
+        _update_android_env_in_environment(rootfs)
+
+        # Build environment variables list.
+        env_vars = [f"PATH={DEFAULT_PATH_ENV}"]
+        env_vars += _read_environment_vars(rootfs)
+        for var in ("ANDROID_ART_ROOT", "ANDROID_DATA", "ANDROID_I18N_ROOT",
+                    "ANDROID_ROOT", "ANDROID_RUNTIME_ROOT", "ANDROID_TZDATA_ROOT",
+                    "BOOTCLASSPATH", "DEX2OATBOOTCLASSPATH", "EXTERNAL_STORAGE"):
+            val = os.environ.get(var, "")
+            if val:
+                env_vars.append(f"{var}={val}")
+        env_vars += extra_env
+
+        if login_cmd:
+            shell_args = ["-c", shlex.join(login_cmd)]
+        else:
+            shell_args = ["-l"]
+
+        inner = (
+            ["/usr/bin/env", "-i"]
+            + env_vars
+            + [f"COLORTERM={os.environ.get('COLORTERM', '')}",
+               f"HOME={login_home}",
+               f"USER={login_user}",
+               f"TERM={os.environ.get('TERM', 'xterm-256color')}",
+               login_shell]
+            + shell_args
+        )
+
+        setup_fake_sysdata(distro_name)
 
     # Architecture detection.
     target_arch = detect_installed_arch(distro_name)
@@ -201,40 +256,6 @@ def command_login(args, configs: dict) -> None:
     emu_args = get_emulator_args(target_arch, device_arch)
     need_emu = bool(emu_args)
 
-    # Update /etc/environment with current Android vars.
-    _update_android_env_in_environment(rootfs)
-
-    # Build environment variables list.
-    env_vars = [f"PATH={DEFAULT_PATH_ENV}"]
-    env_vars += _read_environment_vars(rootfs)
-    for var in ("ANDROID_ART_ROOT", "ANDROID_DATA", "ANDROID_I18N_ROOT",
-                "ANDROID_ROOT", "ANDROID_RUNTIME_ROOT", "ANDROID_TZDATA_ROOT",
-                "BOOTCLASSPATH", "DEX2OATBOOTCLASSPATH", "EXTERNAL_STORAGE"):
-        val = os.environ.get(var, "")
-        if val:
-            env_vars.append(f"{var}={val}")
-    env_vars += extra_env
-
-    # Build the inner command (env + shell or user command).
-    if login_cmd:
-        inner_cmd = login_cmd
-        shell_args = ["-c", shlex.join(inner_cmd)]
-    else:
-        shell_args = ["-l"]
-
-    inner = (
-        ["/usr/bin/env", "-i"]
-        + env_vars
-        + [f"COLORTERM={os.environ.get('COLORTERM', '')}",
-           f"HOME={login_home}",
-           f"USER={login_user}",
-           f"TERM={os.environ.get('TERM', 'xterm-256color')}",
-           login_shell]
-        + shell_args
-    )
-
-    setup_fake_sysdata(distro_name)
-
     # Core proot flags.
     proot_args = ["proot"] + emu_args
 
@@ -244,7 +265,7 @@ def command_login(args, configs: dict) -> None:
         msg(f"{C['BRED']}Warning: option '{C['YELLOW']}--no-kill-on-exit{C['BRED']}' is enabled. "
             f"When exiting, your session will be blocked until all processes are terminated.{C['RST']}")
 
-    if not no_link2symlink:
+    if distro_type != "termux" and not no_link2symlink:
         proot_args.append("--link2symlink")
 
     if not no_sysvipc:
@@ -257,37 +278,35 @@ def command_login(args, configs: dict) -> None:
     )
 
     proot_args.append("-L")  # Fix lstat for dpkg symlink warnings.
-    proot_args.append(f"--change-id={login_uid}:{login_gid}")
+
+    if distro_type != "termux":
+        proot_args.append(f"--change-id={login_uid}:{login_gid}")
+
     proot_args.append(f"--rootfs={rootfs}")
     proot_args.append(f"--cwd={login_wd}")
 
     # Core file system bindings.
-    proot_args += [
-        "--bind=/dev",
-        "--bind=/dev/urandom:/dev/random",
-        "--bind=/proc",
-        "--bind=/proc/self/fd:/dev/fd",
-    ]
+    proot_args += ["--bind=/dev", "--bind=/proc", "--bind=/sys"]
 
-    # Bind /proc/self/fd/{0,1,2} only if they resolve.
-    for i, name in ((0, "stdin"), (1, "stdout"), (2, "stderr")):
-        if os.path.exists(f"/proc/self/fd/{i}"):
-            proot_args.append(f"--bind=/proc/self/fd/{i}:/dev/{name}")
+    if distro_type != "termux":
+        proot_args += [
+            "--bind=/dev/urandom:/dev/random",
+            "--bind=/proc/self/fd:/dev/fd",
+        ]
+        for i, name in ((0, "stdin"), (1, "stdout"), (2, "stderr")):
+            if os.path.exists(f"/proc/self/fd/{i}"):
+                proot_args.append(f"--bind=/proc/self/fd/{i}:/dev/{name}")
 
-    proot_args.append("--bind=/sys")
-    proot_args.append(f"--bind={rootfs}/sys/.empty:/sys/fs/selinux")
+        proot_args.append(f"--bind={rootfs}/sys/.empty:/sys/fs/selinux")
+        proot_args += fake_proc_bindings(distro_name)
 
-    # Fake /proc entries.
-    proot_args += fake_proc_bindings(distro_name)
-
-    # /dev/shm via /tmp.
-    tmp_dir = os.path.join(rootfs, "tmp")
-    os.makedirs(tmp_dir, exist_ok=True)
-    try:
-        os.chmod(tmp_dir, 0o1777)
-    except OSError:
-        pass
-    proot_args.append(f"--bind={tmp_dir}:/dev/shm")
+        tmp_dir = os.path.join(rootfs, "tmp")
+        os.makedirs(tmp_dir, exist_ok=True)
+        try:
+            os.chmod(tmp_dir, 0o1777)
+        except OSError:
+            pass
+        proot_args.append(f"--bind={tmp_dir}:/dev/shm")
 
     # Non-isolated host bindings.
     if not isolated:
@@ -305,24 +324,34 @@ def command_login(args, configs: dict) -> None:
         if os.path.isdir(apps_dir):
             proot_args.append(f"--bind={apps_dir}")
 
-        proot_args.append(f"--bind=/data/data/{TERMUX_APP_PACKAGE}/cache")
-        proot_args.append(f"--bind={TERMUX_HOME}")
+        if distro_type != "termux":
+            proot_args.append(f"--bind=/data/data/{TERMUX_APP_PACKAGE}/cache")
+            proot_args.append(f"--bind={TERMUX_HOME}")
+        else:
+            os.makedirs(
+                os.path.join(rootfs, "data", "data", "com.termux", "cache"),
+                exist_ok=True,
+            )
+
         proot_args += _storage_bindings()
 
-    # System / emulator bindings.
-    if not isolated or need_emu:
+    # System / emulator bindings — always enabled for termux distros.
+    if distro_type == "termux" or not isolated or need_emu:
         proot_args += _system_bindings()
-        proot_args.append(f"--bind={PREFIX}")
+        if distro_type != "termux":
+            proot_args.append(f"--bind={PREFIX}")
 
     # --termux-home: mount Termux home into the distro.
     if use_termux_home:
-        if login_user == "root":
+        if distro_type == "termux":
+            proot_args.append(f"--bind={TERMUX_HOME}:{_TERMUX_HOME_INNER}")
+        elif login_user == "root":
             proot_args.append(f"--bind={TERMUX_HOME}:/root")
         else:
             proot_args.append(f"--bind={TERMUX_HOME}:{login_home}")
 
-    # --shared-tmp.
-    if shared_tmp:
+    # --shared-tmp (not applicable to termux distros).
+    if shared_tmp and distro_type != "termux":
         proot_args.append(f"--bind={PREFIX}/tmp:/tmp")
 
     # Custom bindings.
@@ -336,7 +365,7 @@ def command_login(args, configs: dict) -> None:
 
     env = os.environ.copy()
     env.pop("LD_PRELOAD", None)
-    if os.path.isdir(os.path.join(rootfs, ".l2s")):
+    if distro_type != "termux" and os.path.isdir(os.path.join(rootfs, ".l2s")):
         env["PROOT_L2S_DIR"] = os.path.join(rootfs, ".l2s")
 
     os.execvpe("proot", proot_args, env)

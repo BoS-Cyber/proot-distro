@@ -33,6 +33,7 @@ class DistroConfig:
     description: str = ""
     post_install_automation: str = ""
     tarball_strip: int = 0
+    distro_type: str = "normal"
 
 
 def _parse_arch_entries(raw: list) -> list:
@@ -54,6 +55,9 @@ def load_config(path: str, alias: str) -> DistroConfig:
         data = yaml.safe_load(fh)
     if not isinstance(data, dict):
         raise ValueError("Config file does not contain a YAML mapping")
+    distro_type = str(data.get("type", "normal"))
+    if distro_type not in ("normal", "termux"):
+        raise ValueError(f"Unsupported type '{distro_type}'. Valid values: normal, termux.")
     return DistroConfig(
         alias=alias,
         config_path=path,
@@ -63,6 +67,7 @@ def load_config(path: str, alias: str) -> DistroConfig:
         description=str(data.get("description", "")),
         post_install_automation=str(data.get("post_install_automation", "") or ""),
         tarball_strip=int(data.get("tarball_strip", 0)),
+        distro_type=distro_type,
     )
 
 

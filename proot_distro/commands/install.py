@@ -91,6 +91,59 @@ def _validate_alias(alias: str) -> bool:
     return bool(_ALIAS_RE.match(alias)) and not alias.endswith(".yaml")
 
 
+def _install_termux_rootfs(archive_path: str, rootfs_dir: str, strip: int) -> None:
+    """Handle extraction and setup for type=termux distributions."""
+    termux_usr = os.path.join(rootfs_dir, "data", "data", "com.termux", "files", "usr")
+    termux_home = os.path.join(rootfs_dir, "data", "data", "com.termux", "files", "home")
+    os.makedirs(termux_home, exist_ok=True)
+    os.makedirs(termux_usr, exist_ok=True)
+
+    if _detect_archive_type(archive_path) == "zip":
+        _extract_zip(archive_path, termux_usr, strip, termux_usr)
+    else:
+        tar_cmd = [
+            "tar", "-C", termux_usr,
+            "--warning=no-unknown-keyword",
+            "--delay-directory-restore",
+            "--preserve-permissions",
+        ]
+        if strip:
+            tar_cmd.append(f"--strip={strip}")
+        tar_cmd += ["-xf", archive_path]
+        env = os.environ.copy()
+        env.pop("LD_PRELOAD", None)
+        proc = subprocess.run(tar_cmd, env=env, capture_output=True, text=True)
+        for line in proc.stderr.splitlines():
+            msg(line)
+        if _SAVED_LD_PRELOAD:
+            os.environ["LD_PRELOAD"] = _SAVED_LD_PRELOAD
+
+    symlinks_file = os.path.join(termux_usr, "SYMLINKS.txt")
+    if os.path.isfile(symlinks_file):
+        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Creating symlinks, please wait...{C['RST']}")
+        with open(symlinks_file, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.rstrip("\n")
+                if "\u2190" not in line:
+                    continue
+                src, dst = line.split("\u2190", 1)
+                full_dst = os.path.join(termux_usr, dst.lstrip("/"))
+                dst_parent = os.path.dirname(full_dst)
+                if dst_parent:
+                    os.makedirs(dst_parent, exist_ok=True)
+                if os.path.lexists(full_dst):
+                    os.remove(full_dst)
+                os.symlink(src, full_dst)
+        os.remove(symlinks_file)
+
+    bashrc = os.path.join(termux_usr, "etc", "bash.bashrc")
+    if os.path.isfile(bashrc):
+        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Updating PS1 in bash.bashrc...{C['RST']}")
+        with open(bashrc, "a") as fh:
+            fh.write("\n# Added by proot-distro:\n")
+            fh.write(r'PS1="\\[\\e[0;35m\\]\\\PD\\\\\[\\e[0m\\] ${PS1}"' + "\n")
+
+
 def command_install(args, configs: dict) -> None:
     distro_name = args.alias
     override_alias = getattr(args, "override_alias", None)
@@ -198,54 +251,57 @@ def command_install(args, configs: dict) -> None:
 
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Extracting rootfs, please wait...{C['RST']}")
 
-        if _detect_archive_type(archive_path) == "zip":
-            _extract_zip(archive_path, rootfs_dir, cfg.tarball_strip, l2s_dir)
+        if cfg.distro_type == "termux":
+            _install_termux_rootfs(archive_path, rootfs_dir, cfg.tarball_strip)
         else:
-            tar_cmd = [
-                "proot", "--link2symlink",
-                "tar", "-C", rootfs_dir,
-                "--warning=no-unknown-keyword",
-                "--delay-directory-restore",
-                "--preserve-permissions",
-            ]
-            if cfg.tarball_strip:
-                tar_cmd.append(f"--strip={cfg.tarball_strip}")
-            tar_cmd += ["-xf", archive_path, "--exclude=dev"]
+            if _detect_archive_type(archive_path) == "zip":
+                _extract_zip(archive_path, rootfs_dir, cfg.tarball_strip, l2s_dir)
+            else:
+                tar_cmd = [
+                    "proot", "--link2symlink",
+                    "tar", "-C", rootfs_dir,
+                    "--warning=no-unknown-keyword",
+                    "--delay-directory-restore",
+                    "--preserve-permissions",
+                ]
+                if cfg.tarball_strip:
+                    tar_cmd.append(f"--strip={cfg.tarball_strip}")
+                tar_cmd += ["-xf", archive_path, "--exclude=dev"]
 
-            env = os.environ.copy()
-            env.pop("LD_PRELOAD", None)
-            env["PROOT_L2S_DIR"] = l2s_dir
+                env = os.environ.copy()
+                env.pop("LD_PRELOAD", None)
+                env["PROOT_L2S_DIR"] = l2s_dir
 
-            proc = subprocess.run(tar_cmd, env=env, capture_output=True, text=True)
-            # Suppress noisy linkerconfig warnings.
-            for line in proc.stderr.splitlines():
-                if "/linkerconfig/" not in line:
-                    msg(line)
-            if _SAVED_LD_PRELOAD:
-                os.environ["LD_PRELOAD"] = _SAVED_LD_PRELOAD
+                proc = subprocess.run(tar_cmd, env=env, capture_output=True, text=True)
+                # Suppress noisy linkerconfig warnings.
+                for line in proc.stderr.splitlines():
+                    if "/linkerconfig/" not in line:
+                        msg(line)
+                if _SAVED_LD_PRELOAD:
+                    os.environ["LD_PRELOAD"] = _SAVED_LD_PRELOAD
 
-        if not os.path.isdir(os.path.join(rootfs_dir, "etc")):
-            msg()
-            msg(f"{C['BRED']}Error: the rootfs of distribution '{C['YELLOW']}{install_name}{C['BRED']}' has unexpected structure "
-                f"(no /etc directory). Make sure that variable TARBALL_STRIP_OPT specified in distribution plug-in is correct.{C['RST']}")
-            msg()
-            _cleanup()
-            sys.exit(1)
+            if not os.path.isdir(os.path.join(rootfs_dir, "etc")):
+                msg()
+                msg(f"{C['BRED']}Error: the rootfs of distribution '{C['YELLOW']}{install_name}{C['BRED']}' has unexpected structure "
+                    f"(no /etc directory). Make sure that variable TARBALL_STRIP_OPT specified in distribution plug-in is correct.{C['RST']}")
+                msg()
+                _cleanup()
+                sys.exit(1)
 
-        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Writing file '{rootfs_dir}/etc/environment'...{C['RST']}")
-        _write_environment(rootfs_dir)
-        _fix_path_in_configs(rootfs_dir)
+            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Writing file '{rootfs_dir}/etc/environment'...{C['RST']}")
+            _write_environment(rootfs_dir)
+            _fix_path_in_configs(rootfs_dir)
 
-        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Creating file '{rootfs_dir}/etc/resolv.conf'...{C['RST']}")
-        _write_resolv_conf(rootfs_dir)
+            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Creating file '{rootfs_dir}/etc/resolv.conf'...{C['RST']}")
+            _write_resolv_conf(rootfs_dir)
 
-        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Creating file '{rootfs_dir}/etc/hosts'...{C['RST']}")
-        _write_hosts(rootfs_dir)
+            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Creating file '{rootfs_dir}/etc/hosts'...{C['RST']}")
+            _write_hosts(rootfs_dir)
 
-        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Registering Android-specific UIDs and GIDs...{C['RST']}")
-        _register_android_ids(rootfs_dir)
+            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Registering Android-specific UIDs and GIDs...{C['RST']}")
+            _register_android_ids(rootfs_dir)
 
-        setup_fake_sysdata(install_name)
+            setup_fake_sysdata(install_name)
 
         if cfg.post_install_automation.strip():
             msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Running distribution-specific configuration steps...{C['RST']}")
