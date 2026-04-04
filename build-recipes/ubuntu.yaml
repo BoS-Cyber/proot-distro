@@ -6,7 +6,6 @@ version: "questing"
 architectures:
   - arm64
   - armhf
-  - i386
   - amd64
 
 bootstrap_method: "mmdebstrap"
