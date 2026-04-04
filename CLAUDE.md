@@ -80,7 +80,7 @@ Located in `build-recipes/`. Current examples: `alpine.yaml` (rootfs), `debian.y
 
 ## proot-distro.py
 
-Python rewrite of the legacy `proot-distro` Bash script. Manages proot-based Linux distribution containers on Termux.
+Python rewrite of the legacy `proot-distro` Bash script. Manages proot-based Linux distribution containers on Termux. The entry point `proot-distro.py` is a thin shim; all logic lives in `proot_distro/`.
 
 ```bash
 ./proot-distro.py list
@@ -91,6 +91,30 @@ Python rewrite of the legacy `proot-distro` Bash script. Manages proot-based Lin
 ./proot-distro.py --help
 ./proot-distro.py login --help
 ```
+
+### Module layout (`proot_distro/`)
+
+| Module | Contents |
+|---|---|
+| `constants.py` | `PROGRAM_VERSION`, `PROGRAM_NAME`, all path/default constants, `_SAVED_LD_PRELOAD` |
+| `colors.py` | `_init_colors()`, `C` (color dict), `msg()`, `show_version()` |
+| `config.py` | `ArchEntry`, `DistroConfig`, `load_config()`, `discover_configs()`, `_write_yaml()` |
+| `arch.py` | CPU arch detection, QEMU/emulator helpers (`get_emulator_args()`) |
+| `sysdata.py` | Fake `/proc`/`/sys` constants, `setup_fake_sysdata()`, `fake_proc_bindings()` |
+| `download.py` | `sha256_file()`, `download_file()` |
+| `rootfs.py` | Install helpers: `_write_environment()`, `_write_resolv_conf()`, `_write_hosts()`, `_register_android_ids()`, `_run_post_install()` |
+| `commands/install.py` | `command_install()`, `_validate_alias()` |
+| `commands/remove.py` | `command_remove()` |
+| `commands/rename.py` | `command_rename()` |
+| `commands/reset.py` | `command_reset()` |
+| `commands/login.py` | `command_login()` and its private helpers |
+| `commands/list.py` | `command_list()` |
+| `commands/backup.py` | `command_backup()` |
+| `commands/restore.py` | `command_restore()` |
+| `commands/clear_cache.py` | `command_clear_cache()` |
+| `commands/copy.py` | `command_copy()`, `_resolve_copy_path()` |
+| `commands/help.py` | `command_help()`, `_HELP_COMMANDS` |
+| `cli.py` | `build_parser()`, `_ALIAS_TO_CANONICAL`, `_COMMAND_HANDLERS`, `main()` |
 
 ### Key paths (Termux defaults)
 
@@ -147,12 +171,12 @@ Config files ending in `.override.yaml` take precedence over `.yaml` files with 
 
 ### Downloads
 
-`download_file()` uses `urllib.request` (no external tools). Retries up to 5 times with 5-second delay. SHA-256 verification done after download via `sha256_file()`.
+`download_file()` in `proot_distro/download.py` uses `urllib.request` (no external tools). Retries up to 5 times with 5-second delay. SHA-256 verification done after download via `sha256_file()`.
 
 ### Fake sysdata
 
-On login, fake `/proc` and `/sys` entries are written to `$PREFIX/var/lib/proot-distro/` and bind-mounted read-only. This satisfies apps that read kernel info on Android where real `/proc/stat` etc. are unreadable. Constants `_FAKE_LOADAVG`, `_FAKE_STAT`, `_FAKE_UPTIME`, `_FAKE_VMSTAT` are hardcoded at the top of the file.
+On login, fake `/proc` and `/sys` entries are written to `$PREFIX/var/lib/proot-distro/` and bind-mounted read-only. This satisfies apps that read kernel info on Android where real `/proc/stat` etc. are unreadable. Constants `_FAKE_LOADAVG`, `_FAKE_STAT`, `_FAKE_UPTIME`, `_FAKE_VMSTAT` are hardcoded in `proot_distro/sysdata.py`.
 
 ### Subcommand help
 
-Per-command help text is in `_HELP_COMMANDS` dict (lambdas). Subcommand `--help`/`-h` is intercepted in `main()` before argparse parses positional arguments (avoids "required argument" errors on `login --help`).
+Per-command help text is in `_HELP_COMMANDS` dict (lambdas) in `proot_distro/commands/help.py`. Subcommand `--help`/`-h` is intercepted in `main()` before argparse parses positional arguments (avoids "required argument" errors on `login --help`).
