@@ -125,9 +125,7 @@ def command_install(args, configs: dict) -> None:
         else:
             msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Downloading rootfs archive...{C['RST']}")
             msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}URL: {url}{C['RST']}")
-            msg()
             download_file(url, archive_path)
-            msg()
 
         if checksum:
             msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Checking integrity, please wait...{C['RST']}")
