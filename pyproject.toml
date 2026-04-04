@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "proot-distro"
+version = "5.0.0-alpha.1"
+description = "Manage Linux proot containers on Termux"
+readme = {text = "Manage Linux proot containers on Termux.", content-type = "text/plain"}
+requires-python = ">=3.9"
+license = {text = "GPL-3.0-only"}
+classifiers = [
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+]
+dependencies = ["pyyaml"]
+
+[project.scripts]
+proot-distro = "proot_distro.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["proot_distro*"]
+
+[tool.setuptools.package-data]
+proot_distro = ["configs/*.yaml"]

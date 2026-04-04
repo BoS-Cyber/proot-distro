@@ -1,8 +1,7 @@
 import os
-import sys
 
-PROGRAM_VERSION = "5.0.0"
-PROGRAM_NAME = os.path.basename(os.path.realpath(sys.argv[0]))
+PROGRAM_VERSION = "5.0.0-alpha.1"
+PROGRAM_NAME = "proot-distro"
 
 os.umask(0o022)
 

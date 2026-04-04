@@ -10,6 +10,9 @@ except ImportError:
     sys.exit(1)
 
 from proot_distro.constants import DISTRO_CONFIGS_DIR
+
+# Configs bundled with the package (lowest priority; overridden by DISTRO_CONFIGS_DIR).
+_BUNDLED_CONFIGS_DIR = os.path.join(os.path.dirname(__file__), "configs")
 from proot_distro.colors import C, msg
 
 
@@ -64,32 +67,40 @@ def load_config(path: str, alias: str) -> DistroConfig:
 
 
 def discover_configs() -> dict:
-    """Return {alias: DistroConfig} for all YAML configs in DISTRO_CONFIGS_DIR.
+    """Return {alias: DistroConfig} for all known distribution configs.
 
-    Files ending in '.override.yaml' take precedence over '.yaml' files with
-    the same alias (they shadow the package-managed config).
+    Priority (highest to lowest):
+      1. DISTRO_CONFIGS_DIR/*.override.yaml  — user/system overrides
+      2. DISTRO_CONFIGS_DIR/*.yaml           — system-installed configs
+      3. proot_distro/configs/*.yaml         — configs bundled with the package
     """
-    if not os.path.isdir(DISTRO_CONFIGS_DIR):
-        return {}
-
-    # Collect all files; override files replace base files for the same alias.
     base: dict = {}
     override: dict = {}
-    for fname in os.listdir(DISTRO_CONFIGS_DIR):
-        full = os.path.join(DISTRO_CONFIGS_DIR, fname)
-        if not os.path.isfile(full):
-            continue
-        if fname.endswith(".override.yaml"):
-            alias = fname[: -len(".override.yaml")]
-            override[alias] = full
-        elif fname.endswith(".yaml"):
-            alias = fname[: -len(".yaml")]
-            base[alias] = full
+
+    # Bundled package configs (lowest priority).
+    if os.path.isdir(_BUNDLED_CONFIGS_DIR):
+        for fname in os.listdir(_BUNDLED_CONFIGS_DIR):
+            if fname.endswith(".yaml") and not fname.endswith(".override.yaml"):
+                alias = fname[: -len(".yaml")]
+                base[alias] = os.path.join(_BUNDLED_CONFIGS_DIR, fname)
+
+    # System/user configs; .yaml files override bundled ones, .override.yaml
+    # files take the highest precedence.
+    if os.path.isdir(DISTRO_CONFIGS_DIR):
+        for fname in os.listdir(DISTRO_CONFIGS_DIR):
+            full = os.path.join(DISTRO_CONFIGS_DIR, fname)
+            if not os.path.isfile(full):
+                continue
+            if fname.endswith(".override.yaml"):
+                alias = fname[: -len(".override.yaml")]
+                override[alias] = full
+            elif fname.endswith(".yaml"):
+                alias = fname[: -len(".yaml")]
+                base[alias] = full
 
     configs: dict = {}
-    all_aliases = set(base) | set(override)
-    for alias in sorted(all_aliases):
-        path = override.get(alias, base.get(alias, ""))
+    for alias in sorted(set(base) | set(override)):
+        path = override.get(alias) or base.get(alias, "")
         try:
             configs[alias] = load_config(path, alias)
         except Exception as exc:
