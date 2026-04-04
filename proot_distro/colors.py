@@ -1,37 +1,38 @@
 import os
-import shutil
-import subprocess
 import sys
 
 from proot_distro.constants import PROGRAM_VERSION
 
 
+_RST    = "\033[0m"
+_BOLD   = "\033[1m"
+_ITALIC = "\033[3m"
+_RED    = "\033[31m"
+_GREEN  = "\033[32m"
+_YELLOW = "\033[33m"
+_BLUE   = "\033[34m"
+_CYAN   = "\033[36m"
+
+_COLORS = {
+    "RST":     _RST,
+    "RED":     _RST + _RED,
+    "BRED":    _RST + _BOLD + _RED,
+    "GREEN":   _RST + _GREEN,
+    "YELLOW":  _RST + _YELLOW,
+    "BYELLOW": _RST + _BOLD + _YELLOW,
+    "BLUE":    _RST + _BLUE,
+    "CYAN":    _RST + _CYAN,
+    "BCYAN":   _RST + _BOLD + _CYAN,
+    "ICYAN":   _RST + _ITALIC + _CYAN,
+}
+_EMPTY = {k: "" for k in _COLORS}
+
+
 def _init_colors() -> dict:
-    if sys.stderr.isatty() and not os.environ.get("PROOT_DISTRO_FORCE_NO_COLORS") \
-            and shutil.which("tput"):
-        try:
-            def t(*args):
-                return subprocess.check_output(
-                    ["tput"] + [str(a) for a in args],
-                    stderr=subprocess.DEVNULL,
-                ).decode()
-            rst = t("sgr0")
-            colors = {
-                "RST":     rst,
-                "RED":     rst + t("setaf", 1),
-                "BRED":    rst + t("bold") + t("setaf", 1),
-                "GREEN":   rst + t("setaf", 2),
-                "YELLOW":  rst + t("setaf", 3),
-                "BYELLOW": rst + t("bold") + t("setaf", 3),
-                "BLUE":    rst + t("setaf", 4),
-                "CYAN":    rst + t("setaf", 6),
-                "BCYAN":   rst + t("bold") + t("setaf", 6),
-                "ICYAN":   rst + t("sitm") + t("setaf", 6),
-            }
-            return colors
-        except Exception:
-            pass
-    return {k: "" for k in ("RST","RED","BRED","GREEN","YELLOW","BYELLOW","BLUE","CYAN","BCYAN","ICYAN")}
+    if sys.stderr.isatty() and not os.environ.get("PROOT_DISTRO_FORCE_NO_COLORS"):
+        return _COLORS
+    return _EMPTY
+
 
 C = _init_colors()
 
