@@ -11,9 +11,28 @@ from proot_distro.colors import C, msg
 
 def sha256_file(path: str) -> str:
     h = hashlib.sha256()
+    total = os.path.getsize(path)
+    processed = 0
+    use_tty = sys.stderr.isatty()
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
+            processed += len(chunk)
+            if use_tty:
+                pfx = f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}"
+                if total:
+                    pct = processed * 100 // total
+                    bar_filled = pct // 5
+                    bar = "#" * bar_filled + "-" * (20 - bar_filled)
+                    line = (f"\r{pfx}[{bar}] {pct:3d}%"
+                            f"  {_fmt_size(processed)} / {_fmt_size(total)}{C['RST']}")
+                else:
+                    line = f"\r{pfx}{_fmt_size(processed)} processed...{C['RST']}"
+                sys.stderr.write(line)
+                sys.stderr.flush()
+    if use_tty:
+        sys.stderr.write("\r\033[K")
+        sys.stderr.flush()
     return h.hexdigest()
 
 
