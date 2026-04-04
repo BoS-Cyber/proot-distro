@@ -1,4 +1,6 @@
+import grp
 import os
+import pwd
 import re
 import stat
 import subprocess
@@ -112,7 +114,7 @@ def _register_android_ids(rootfs: str) -> None:
     try:
         uid = os.getuid()
         gid = os.getgid()
-        username_result = subprocess.check_output(["id", "-un"], text=True).strip()
+        username_result = pwd.getpwuid(uid).pw_name
     except Exception:
         return
 
@@ -129,18 +131,26 @@ def _register_android_ids(rootfs: str) -> None:
     except OSError:
         pass
 
-    try:
-        groups_result = subprocess.check_output(["id", "-Gn"], text=True).strip().split()
-        gids_result   = subprocess.check_output(["id", "-G"],  text=True).strip().split()
-        for gname, gid_str in zip(groups_result, gids_result):
-            entry = f"aid_{gname}:x:{gid_str}:root,aid_{username_result}\n"
+    seen: set[int] = set()
+    all_gids: list[int] = []
+    for g in [gid] + os.getgroups():
+        if g not in seen:
+            seen.add(g)
+            all_gids.append(g)
+
+    for g in all_gids:
+        try:
+            gname = grp.getgrgid(g).gr_name
+        except KeyError:
+            continue
+        try:
             with open(group_path, "a") as fh:
-                fh.write(entry)
+                fh.write(f"aid_{gname}:x:{g}:root,aid_{username_result}\n")
             if os.path.exists(gshadow_path):
                 with open(gshadow_path, "a") as fh:
                     fh.write(f"aid_{gname}:*::root,aid_{username_result}\n")
-    except OSError:
-        pass
+        except OSError:
+            pass
 
 
 def _run_post_install(distro_name: str, script: str, distro_arch: str) -> None:
