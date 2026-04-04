@@ -1,4 +1,5 @@
 import os
+import struct
 import subprocess
 import sys
 
@@ -27,35 +28,41 @@ def supports_32bit() -> bool:
     return True
 
 
+_ELF_MACHINE_MAP = {
+    3:   "i686",     # EM_386
+    40:  "arm",      # EM_ARM
+    62:  "x86_64",   # EM_X86_64
+    183: "aarch64",  # EM_AARCH64
+    243: "riscv64",  # EM_RISCV
+}
+
+
+def _elf_arch(path: str) -> str:
+    """Return the proot-distro arch name for an ELF binary, or '' on failure."""
+    try:
+        with open(path, "rb") as fh:
+            ident = fh.read(20)
+        if len(ident) < 20 or ident[:4] != b"\x7fELF":
+            return ""
+        fmt = "<H" if ident[5] == 1 else ">H"  # EI_DATA: 1=LE, 2=BE
+        e_machine = struct.unpack_from(fmt, ident, 18)[0]
+        return _ELF_MACHINE_MAP.get(e_machine, "")
+    except OSError:
+        return ""
+
+
 def detect_installed_arch(distro_name: str) -> str:
     """Detect CPU architecture of an installed distro by reading ELF headers."""
     root = os.path.join(INSTALLED_ROOTFS_DIR, distro_name)
     candidates = [
         "/usr/bin/bash", "/usr/bin/sh", "/usr/bin/su", "/usr/bin/busybox",
-        f"/data/data/com.termux/files/usr/bin/bash",
+        "/data/data/com.termux/files/usr/bin/bash",
         "/bin/bash", "/bin/sh", "/bin/su", "/bin/busybox",
     ]
     for rel in candidates:
-        path = root + rel
-        try:
-            with open(path, "rb") as fh:
-                header = fh.read(5)
-            if header[:4] != b"\x7fELF":
-                continue
-            out = subprocess.check_output(["file", "-L", path],
-                                          stderr=subprocess.DEVNULL).decode()
-            if "ARM aarch64" in out:
-                return "aarch64"
-            if "ARM" in out and "aarch64" not in out:
-                return "arm"
-            if "UCB RISC-V" in out:
-                return "riscv64"
-            if "Intel 80386" in out:
-                return "i686"
-            if "x86-64" in out:
-                return "x86_64"
-        except OSError:
-            continue
+        arch = _elf_arch(root + rel)
+        if arch:
+            return arch
     return "unknown"
 
 
