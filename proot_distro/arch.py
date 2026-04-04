@@ -1,6 +1,6 @@
+import ctypes
 import os
 import struct
-import subprocess
 import sys
 
 from proot_distro.constants import PREFIX, PROOT_DISTRO_X64_EMULATOR, INSTALLED_ROOTFS_DIR
@@ -19,12 +19,29 @@ def get_distro_arch_override() -> str:
 
 
 def supports_32bit() -> bool:
-    try:
-        result = subprocess.run(["lscpu"], capture_output=True, text=True)
-        if "CPU op-mode" in result.stdout:
-            return "32-bit" in result.stdout
-    except Exception:
-        pass
+    """Return True if the host CPU supports 32-bit userspace execution."""
+    machine = os.uname().machine
+
+    if machine in ("x86_64", "amd64"):
+        # All x86-64 CPUs support 32-bit x86.
+        return True
+
+    if machine in ("aarch64", "arm64"):
+        # Mirror lscpu's technique: call personality(PER_LINUX32) and check
+        # whether the kernel accepts it, which it only does when the CPU
+        # implements AArch32 EL0.  The previous personality is restored
+        # immediately so the probe has no lasting effect on the process.
+        PER_LINUX32 = 0x0008
+        try:
+            libc = ctypes.CDLL(None)  # resolves to the in-process C library
+            prev = libc.personality(PER_LINUX32)
+            if prev == -1:
+                return False
+            libc.personality(prev)  # restore
+            return True
+        except Exception:
+            pass
+
     return True
 
 
