@@ -22,9 +22,10 @@ def command_restore(args, configs: dict) -> None:
             sys.exit(1)
     else:
         if sys.stdin.isatty():
+            from proot_distro.commands.help import _HELP_COMMANDS
             msg()
             msg(f"{C['BRED']}Error: tarball file path is not specified and it looks like nothing is being piped via stdin either.{C['RST']}")
-            msg()
+            _HELP_COMMANDS["restore"]()
             sys.exit(1)
 
     configs_parent = os.path.dirname(DISTRO_CONFIGS_DIR)

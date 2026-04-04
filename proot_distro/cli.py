@@ -32,29 +32,29 @@ def build_parser() -> argparse.ArgumentParser:
 
     # install
     p_install = sub.add_parser("install", aliases=["add", "i", "in", "ins"], add_help=False)
-    p_install.add_argument("alias")
+    p_install.add_argument("alias", nargs="?", default=None)
     p_install.add_argument("--override-alias", dest="override_alias", metavar="ALIAS")
     p_install.add_argument("-h", "--help", action="store_true")
 
     # remove
     p_remove = sub.add_parser("remove", aliases=["rm"], add_help=False)
-    p_remove.add_argument("alias")
+    p_remove.add_argument("alias", nargs="?", default=None)
     p_remove.add_argument("-h", "--help", action="store_true")
 
     # rename
     p_rename = sub.add_parser("rename", aliases=["mv"], add_help=False)
-    p_rename.add_argument("orig_alias")
-    p_rename.add_argument("new_alias")
+    p_rename.add_argument("orig_alias", nargs="?", default=None)
+    p_rename.add_argument("new_alias", nargs="?", default=None)
     p_rename.add_argument("-h", "--help", action="store_true")
 
     # reset
     p_reset = sub.add_parser("reset", add_help=False)
-    p_reset.add_argument("alias")
+    p_reset.add_argument("alias", nargs="?", default=None)
     p_reset.add_argument("-h", "--help", action="store_true")
 
     # login
     p_login = sub.add_parser("login", aliases=["sh"], add_help=False)
-    p_login.add_argument("alias")
+    p_login.add_argument("alias", nargs="?", default=None)
     p_login.add_argument("--user", default="root")
     p_login.add_argument("--fix-low-ports", dest="fix_low_ports", action="store_true")
     p_login.add_argument("--isolated", action="store_true")
@@ -79,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # backup
     p_backup = sub.add_parser("backup", aliases=["bak", "bkp"], add_help=False)
-    p_backup.add_argument("alias")
+    p_backup.add_argument("alias", nargs="?", default=None)
     p_backup.add_argument("--output", metavar="FILE")
     p_backup.add_argument("-h", "--help", action="store_true")
 
@@ -94,8 +94,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # copy
     p_copy = sub.add_parser("copy", aliases=["cp"], add_help=False)
-    p_copy.add_argument("source")
-    p_copy.add_argument("destination")
+    p_copy.add_argument("source", nargs="?", default=None)
+    p_copy.add_argument("destination", nargs="?", default=None)
     p_copy.add_argument("-v", "--verbose", action="store_true")
     p_copy.add_argument("-m", "--move", action="store_true")
     p_copy.add_argument("-h", "--help", action="store_true")
@@ -113,6 +113,19 @@ _ALIAS_TO_CANONICAL = {
     "clear": "clear-cache", "cl": "clear-cache",
     "cp": "copy",
     "h": "help", "he": "help", "hel": "help",
+}
+
+# (canonical_command) -> list of (arg_name, error_message) pairs checked in order.
+_REQUIRED_ARGS = {
+    "install": [("alias",      "distribution alias is not specified.")],
+    "remove":  [("alias",      "distribution alias is not specified.")],
+    "rename":  [("orig_alias", "the original alias of distribution is not specified."),
+                ("new_alias",  "the new alias of distribution is not specified.")],
+    "reset":   [("alias",      "distribution alias is not specified.")],
+    "login":   [("alias",      "distribution alias is not specified.")],
+    "backup":  [("alias",      "distribution alias is not specified.")],
+    "copy":    [("source",      "source path is not specified."),
+                ("destination", "destination path is not specified.")],
 }
 
 _COMMAND_HANDLERS = {
@@ -193,6 +206,15 @@ def main() -> None:
         else:
             command_help(args, {})
         sys.exit(0)
+
+    # Validate required positional arguments and show command help on missing ones.
+    for arg_name, error_msg in _REQUIRED_ARGS.get(canonical, []):
+        if getattr(args, arg_name, None) is None:
+            msg()
+            msg(f"{C['BRED']}Error: {error_msg}{C['RST']}")
+            if canonical in _HELP_COMMANDS:
+                _HELP_COMMANDS[canonical]()
+            sys.exit(1)
 
     # For login, handle the -- separator to split login_cmd.
     if canonical == "login" and "--" in raw_args:
