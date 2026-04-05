@@ -40,6 +40,27 @@ def _compression_mode(filename: str) -> str:
     return ''
 
 
+def _count_entries(root: str) -> int:
+    """Count all archive entries that would be produced for *root*.
+
+    Uses the same walk logic as _archive_tree so the number is accurate:
+    symlinked subdirectories count as one entry and are not descended into.
+    """
+    count = 0
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, topdown=True):
+        count += 1  # the directory itself
+        count += len(filenames)
+        i = 0
+        while i < len(dirnames):
+            if os.path.islink(os.path.join(dirpath, dirnames[i])):
+                count += 1
+                dirnames.pop(i)
+            else:
+                i += 1
+        dirnames.sort()
+    return count
+
+
 def _add_path(tf: tarfile.TarFile, src: str, arcname: str) -> None:
     """Add *src* to *tf* as *arcname*, stripping ownership info.
 
@@ -72,19 +93,23 @@ def _add_path(tf: tarfile.TarFile, src: str, arcname: str) -> None:
         tf.addfile(info)  # directories and symlinks carry no data stream
 
 
-def _archive_tree(tf: tarfile.TarFile, root: str, arcroot: str) -> None:
+def _archive_tree(tf: tarfile.TarFile, root: str, arcroot: str,
+                  on_entry=None) -> None:
     """Recursively add every entry under *root* into *tf*.
 
     Archive paths are rooted at *arcroot*.  Symlinks to subdirectories are
     stored as symlinks; os.walk is prevented from descending into them so
     their contents are not duplicated.  Entries within each directory are
-    sorted for deterministic output.
+    sorted for deterministic output.  *on_entry* is called (no arguments)
+    after each entry is processed.
     """
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False, topdown=True):
         rel = os.path.relpath(dirpath, root)
         arc_dir = arcroot if rel == '.' else os.path.join(arcroot, rel)
 
         _add_path(tf, dirpath, arc_dir)
+        if on_entry:
+            on_entry()
 
         # Symlinked subdirectories: archive as symlinks, don't recurse into them.
         i = 0
@@ -92,6 +117,8 @@ def _archive_tree(tf: tarfile.TarFile, root: str, arcroot: str) -> None:
             d = dirnames[i]
             if os.path.islink(os.path.join(dirpath, d)):
                 _add_path(tf, os.path.join(dirpath, d), os.path.join(arc_dir, d))
+                if on_entry:
+                    on_entry()
                 dirnames.pop(i)
             else:
                 i += 1
@@ -100,6 +127,8 @@ def _archive_tree(tf: tarfile.TarFile, root: str, arcroot: str) -> None:
 
         for fname in sorted(filenames):
             _add_path(tf, os.path.join(dirpath, fname), os.path.join(arc_dir, fname))
+            if on_entry:
+                on_entry()
 
 
 def command_backup(args, configs: dict) -> None:
@@ -198,18 +227,41 @@ def command_backup(args, configs: dict) -> None:
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Archiving the rootfs and plug-in...{C['RST']}")
 
+    use_tty = sys.stderr.isatty()
+    total_entries = 1 + _count_entries(rootfs_dir)  # +1 for the config file
+    done = 0
+
+    def _on_entry() -> None:
+        nonlocal done
+        done += 1
+        if not use_tty:
+            return
+        pfx = f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}"
+        pct = done * 100 // total_entries
+        bar = "#" * (pct // 5) + "-" * (20 - pct // 5)
+        sys.stderr.write(f"\r{pfx}[{bar}] {pct:3d}%  {done} / {total_entries} files{C['RST']}")
+        sys.stderr.flush()
+
     try:
         if output_path:
             tar_mode = f'w:{compression}' if compression else 'w:'
             with tarfile.open(output_path, mode=tar_mode) as tf:
                 _add_path(tf, config_file, config_rel)
-                _archive_tree(tf, rootfs_dir, rootfs_rel)
+                _on_entry()
+                _archive_tree(tf, rootfs_dir, rootfs_rel, on_entry=_on_entry)
         else:
             with tarfile.open(fileobj=sys.stdout.buffer, mode='w|') as tf:
                 _add_path(tf, config_file, config_rel)
-                _archive_tree(tf, rootfs_dir, rootfs_rel)
+                _on_entry()
+                _archive_tree(tf, rootfs_dir, rootfs_rel, on_entry=_on_entry)
+        if use_tty:
+            sys.stderr.write("\r\033[K")
+            sys.stderr.flush()
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Finished backing up.{C['RST']}")
     except (OSError, tarfile.TarError) as exc:
+        if use_tty:
+            sys.stderr.write("\r\033[K")
+            sys.stderr.flush()
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Failed to create archive: {exc}{C['RST']}")
         if output_path:
             try:
