@@ -1,3 +1,4 @@
+import io
 import os
 import stat
 import sys
@@ -23,6 +24,10 @@ _COMPRESS_EXTS = (
 # Extensions that look like compression requests but are not supported.
 _UNSUPPORTED_EXTS = ('.tar.zst', '.tzst', '.tar.lz4', '.tar.lz', '.tar.lzma', '.tlzma')
 
+# Regular files up to this size are pre-read into memory by worker threads.
+# Larger files are streamed from disk in the main writer thread.
+_BUFFER_THRESHOLD = 4 << 20  # 4 MiB
+
 
 def _compression_mode(filename: str) -> str:
     """Return the tarfile compression suffix for *filename*'s extension.
@@ -40,85 +45,23 @@ def _compression_mode(filename: str) -> str:
     return ''
 
 
-def _count_entries(root: str) -> int:
-    """Count all archive entries that would be produced for *root*.
+def _iter_entries(root: str, arcroot: str):
+    """Yield *(src_path, arcname)* for every entry under *root*.
 
-    Uses the same walk logic as _archive_tree so the number is accurate:
-    symlinked subdirectories count as one entry and are not descended into.
-    """
-    count = 0
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, topdown=True):
-        count += 1  # the directory itself
-        count += len(filenames)
-        i = 0
-        while i < len(dirnames):
-            if os.path.islink(os.path.join(dirpath, dirnames[i])):
-                count += 1
-                dirnames.pop(i)
-            else:
-                i += 1
-        dirnames.sort()
-    return count
-
-
-def _add_path(tf: tarfile.TarFile, src: str, arcname: str) -> None:
-    """Add *src* to *tf* as *arcname*, stripping ownership info.
-
-    Block/character devices, FIFOs, and sockets are silently skipped.
-    Symlinks are stored as symlinks (not followed). Regular files and
-    directories are stored with their permissions intact.
-    """
-    try:
-        st = os.lstat(src)
-    except OSError:
-        return
-    m = st.st_mode
-    if stat.S_ISBLK(m) or stat.S_ISCHR(m) or stat.S_ISFIFO(m) or stat.S_ISSOCK(m):
-        return
-    try:
-        info = tf.gettarinfo(src, arcname=arcname)
-    except OSError:
-        return
-    info.uid = 0
-    info.gid = 0
-    info.uname = ''
-    info.gname = ''
-    if stat.S_ISREG(m):
-        try:
-            with open(src, 'rb') as fh:
-                tf.addfile(info, fh)
-        except OSError:
-            pass
-    else:
-        tf.addfile(info)  # directories and symlinks carry no data stream
-
-
-def _archive_tree(tf: tarfile.TarFile, root: str, arcroot: str,
-                  on_entry=None) -> None:
-    """Recursively add every entry under *root* into *tf*.
-
-    Archive paths are rooted at *arcroot*.  Symlinks to subdirectories are
-    stored as symlinks; os.walk is prevented from descending into them so
-    their contents are not duplicated.  Entries within each directory are
-    sorted for deterministic output.  *on_entry* is called (no arguments)
-    after each entry is processed.
+    Symlinks to subdirectories are yielded as single entries; os.walk is
+    prevented from descending into them.  All sibling entries are sorted.
     """
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False, topdown=True):
         rel = os.path.relpath(dirpath, root)
         arc_dir = arcroot if rel == '.' else os.path.join(arcroot, rel)
 
-        _add_path(tf, dirpath, arc_dir)
-        if on_entry:
-            on_entry()
+        yield (dirpath, arc_dir)
 
-        # Symlinked subdirectories: archive as symlinks, don't recurse into them.
         i = 0
         while i < len(dirnames):
             d = dirnames[i]
             if os.path.islink(os.path.join(dirpath, d)):
-                _add_path(tf, os.path.join(dirpath, d), os.path.join(arc_dir, d))
-                if on_entry:
-                    on_entry()
+                yield (os.path.join(dirpath, d), os.path.join(arc_dir, d))
                 dirnames.pop(i)
             else:
                 i += 1
@@ -126,9 +69,82 @@ def _archive_tree(tf: tarfile.TarFile, root: str, arcroot: str,
         dirnames.sort()
 
         for fname in sorted(filenames):
-            _add_path(tf, os.path.join(dirpath, fname), os.path.join(arc_dir, fname))
-            if on_entry:
-                on_entry()
+            yield (os.path.join(dirpath, fname), os.path.join(arc_dir, fname))
+
+
+def _prepare_entry(src: str, arcname: str):
+    """Read a filesystem entry for archiving.  Thread-safe.
+
+    Returns *(TarInfo, data, stream_src)* where:
+
+    * *data* is ``bytes`` for small regular files (read into memory),
+    * *stream_src* is the source path for large regular files (written
+      sequentially in the main thread to avoid buffering),
+    * both are ``None`` for directories and symlinks.
+
+    Returns ``None`` if the entry should be skipped (special files, errors).
+    """
+    try:
+        st = os.lstat(src)
+    except OSError:
+        return None
+    m = st.st_mode
+    if stat.S_ISBLK(m) or stat.S_ISCHR(m) or stat.S_ISFIFO(m) or stat.S_ISSOCK(m):
+        return None
+
+    info = tarfile.TarInfo(name=arcname)
+    info.mode = stat.S_IMODE(m)
+    info.mtime = st.st_mtime
+    info.uid = 0
+    info.gid = 0
+    info.uname = ''
+    info.gname = ''
+
+    if stat.S_ISREG(m):
+        info.type = tarfile.REGTYPE
+        if st.st_size <= _BUFFER_THRESHOLD:
+            try:
+                with open(src, 'rb') as fh:
+                    data = fh.read()
+            except OSError:
+                return None
+            info.size = len(data)
+            return (info, data, None)
+        else:
+            info.size = st.st_size
+            return (info, None, src)   # stream in main thread
+    elif stat.S_ISLNK(m):
+        info.type = tarfile.SYMTYPE
+        try:
+            info.linkname = os.readlink(src)
+        except OSError:
+            return None
+        info.size = 0
+        return (info, None, None)
+    elif stat.S_ISDIR(m):
+        info.type = tarfile.DIRTYPE
+        if not info.name.endswith('/'):
+            info.name += '/'
+        info.size = 0
+        return (info, None, None)
+    return None
+
+
+def _write_entry(tf: tarfile.TarFile, prepared) -> None:
+    """Write a prepared entry returned by *_prepare_entry* into *tf*."""
+    if prepared is None:
+        return
+    info, data, stream_src = prepared
+    if data is not None:
+        tf.addfile(info, io.BytesIO(data))
+    elif stream_src is not None:
+        try:
+            with open(stream_src, 'rb') as fh:
+                tf.addfile(info, fh)
+        except OSError:
+            pass
+    else:
+        tf.addfile(info)   # directory or symlink
 
 
 def command_backup(args, configs: dict) -> None:
@@ -227,9 +243,12 @@ def command_backup(args, configs: dict) -> None:
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Archiving the rootfs and plug-in...{C['RST']}")
 
-    use_tty = sys.stderr.isatty()
-    total_entries = 1 + _count_entries(rootfs_dir)  # +1 for the config file
+    # Collect all rootfs entries up front: gives us the total for the progress
+    # bar and lets us submit parallel reads before writing begins.
+    rootfs_entries = list(_iter_entries(rootfs_dir, rootfs_rel))
+    total_entries  = 1 + len(rootfs_entries)   # +1 for the config file
     done = 0
+    use_tty = sys.stderr.isatty()
 
     def _on_entry() -> None:
         nonlocal done
@@ -237,27 +256,38 @@ def command_backup(args, configs: dict) -> None:
         if not use_tty:
             return
         pfx = f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}"
-        pct = done * 100 // total_entries
+        pct = done * 100 // total_entries if total_entries else 100
         bar = "#" * (pct // 5) + "-" * (20 - pct // 5)
-        sys.stderr.write(f"\r{pfx}[{bar}] {pct:3d}%  {done} / {total_entries} files{C['RST']}")
+        sys.stderr.write(
+            f"\r{pfx}[{bar}] {pct:3d}%  {done} / {total_entries} files{C['RST']}")
         sys.stderr.flush()
 
     try:
-        if output_path:
-            tar_mode = f'w:{compression}' if compression else 'w:'
-            with tarfile.open(output_path, mode=tar_mode) as tf:
-                _add_path(tf, config_file, config_rel)
-                _on_entry()
-                _archive_tree(tf, rootfs_dir, rootfs_rel, on_entry=_on_entry)
-        else:
-            with tarfile.open(fileobj=sys.stdout.buffer, mode='w|') as tf:
-                _add_path(tf, config_file, config_rel)
-                _on_entry()
-                _archive_tree(tf, rootfs_dir, rootfs_rel, on_entry=_on_entry)
+        tar_mode = (f'w:{compression}' if compression else 'w:') if output_path else 'w|'
+        tar_target = output_path if output_path else sys.stdout.buffer
+
+        with tarfile.open(tar_target if output_path else None,
+                          fileobj=None if output_path else tar_target,
+                          mode=tar_mode) as tf:
+            # Config file — prepared and written in the main thread (single file).
+            _write_entry(tf, _prepare_entry(config_file, config_rel))
+            _on_entry()
+
+            # Rootfs — reads are parallelised; writes happen in submission order.
+            with ThreadPoolExecutor() as executor:
+                futures = [
+                    executor.submit(_prepare_entry, src, arc)
+                    for src, arc in rootfs_entries
+                ]
+                for fut in futures:          # iterate in submission order
+                    _write_entry(tf, fut.result())
+                    _on_entry()
+
         if use_tty:
             sys.stderr.write("\r\033[K")
             sys.stderr.flush()
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Finished backing up.{C['RST']}")
+
     except (OSError, tarfile.TarError) as exc:
         if use_tty:
             sys.stderr.write("\r\033[K")
