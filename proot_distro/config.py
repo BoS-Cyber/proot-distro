@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 
@@ -101,38 +102,30 @@ def load_config(path: str, alias: str) -> DistroConfig:
 
 
 def discover_configs() -> dict:
-    """Return {alias: DistroConfig} for all known distribution configs.
+    """Return {alias: DistroConfig} for all configs present in DISTRO_CONFIGS_DIR.
 
-    Priority (highest to lowest):
-      1. DISTRO_CONFIGS_DIR/*.override.yaml  — user/system overrides
-      2. DISTRO_CONFIGS_DIR/*.yaml           — system-installed configs
-      3. proot_distro/configs/*.yaml         — configs bundled with the package
+    Bundled configs are not read directly; they must be populated into
+    DISTRO_CONFIGS_DIR first via _ensure_config() or _ensure_all_configs().
+    Within DISTRO_CONFIGS_DIR, *.override.yaml takes priority over *.yaml.
     """
+    configs: dict = {}
+    if not os.path.isdir(DISTRO_CONFIGS_DIR):
+        return configs
+
     base: dict = {}
     override: dict = {}
 
-    # Bundled package configs (lowest priority).
-    if os.path.isdir(_BUNDLED_CONFIGS_DIR):
-        for fname in os.listdir(_BUNDLED_CONFIGS_DIR):
-            if fname.endswith(".yaml") and not fname.endswith(".override.yaml"):
-                alias = fname[: -len(".yaml")]
-                base[alias] = os.path.join(_BUNDLED_CONFIGS_DIR, fname)
+    for fname in os.listdir(DISTRO_CONFIGS_DIR):
+        full = os.path.join(DISTRO_CONFIGS_DIR, fname)
+        if not os.path.isfile(full):
+            continue
+        if fname.endswith(".override.yaml"):
+            alias = fname[: -len(".override.yaml")]
+            override[alias] = full
+        elif fname.endswith(".yaml"):
+            alias = fname[: -len(".yaml")]
+            base[alias] = full
 
-    # System/user configs; .yaml files override bundled ones, .override.yaml
-    # files take the highest precedence.
-    if os.path.isdir(DISTRO_CONFIGS_DIR):
-        for fname in os.listdir(DISTRO_CONFIGS_DIR):
-            full = os.path.join(DISTRO_CONFIGS_DIR, fname)
-            if not os.path.isfile(full):
-                continue
-            if fname.endswith(".override.yaml"):
-                alias = fname[: -len(".override.yaml")]
-                override[alias] = full
-            elif fname.endswith(".yaml"):
-                alias = fname[: -len(".yaml")]
-                base[alias] = full
-
-    configs: dict = {}
     for alias in sorted(set(base) | set(override)):
         path = override.get(alias) or base.get(alias, "")
         try:
@@ -140,6 +133,31 @@ def discover_configs() -> dict:
         except Exception as exc:
             msg(f"{C['BRED']}Warning: failed to load config for '{alias}': {exc}{C['RST']}")
     return configs
+
+
+def _ensure_config(alias: str) -> None:
+    """Copy the bundled config for *alias* into DISTRO_CONFIGS_DIR if absent."""
+    dest = os.path.join(DISTRO_CONFIGS_DIR, alias + ".yaml")
+    if os.path.isfile(dest):
+        return
+    src = os.path.join(_BUNDLED_CONFIGS_DIR, alias + ".yaml")
+    if not os.path.isfile(src):
+        return
+    os.makedirs(DISTRO_CONFIGS_DIR, exist_ok=True)
+    shutil.copy2(src, dest)
+
+
+def _ensure_all_configs() -> None:
+    """Copy every bundled config into DISTRO_CONFIGS_DIR if not already there."""
+    if not os.path.isdir(_BUNDLED_CONFIGS_DIR):
+        return
+    os.makedirs(DISTRO_CONFIGS_DIR, exist_ok=True)
+    for fname in os.listdir(_BUNDLED_CONFIGS_DIR):
+        if not fname.endswith(".yaml") or fname.endswith(".override.yaml"):
+            continue
+        dest = os.path.join(DISTRO_CONFIGS_DIR, fname)
+        if not os.path.isfile(dest):
+            shutil.copy2(os.path.join(_BUNDLED_CONFIGS_DIR, fname), dest)
 
 
 def config_file_for_alias(alias: str) -> str:

@@ -4,7 +4,7 @@ import sys
 
 from proot_distro.constants import PROGRAM_NAME
 from proot_distro.colors import C, msg
-from proot_distro.config import discover_configs
+from proot_distro.config import discover_configs, _ensure_config, _ensure_all_configs
 from proot_distro.commands.install import command_install
 from proot_distro.commands.remove import command_remove
 from proot_distro.commands.rename import command_rename
@@ -170,6 +170,7 @@ def main() -> None:
         pass
 
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help", "hel", "he", "h"):
+        _ensure_all_configs()
         configs = discover_configs()
         command_help(None, configs)
         sys.exit(0)
@@ -222,6 +223,15 @@ def main() -> None:
         args.login_cmd = raw_args[sep_idx + 1:]
     elif canonical == "login":
         args.login_cmd = []
+
+    # Populate DISTRO_CONFIGS_DIR on demand before discovery.
+    if canonical in ("list", "help"):
+        _ensure_all_configs()
+    else:
+        for _attr in ("alias", "orig_alias"):
+            _val = getattr(args, _attr, None)
+            if _val:
+                _ensure_config(_val)
 
     configs = discover_configs()
 
