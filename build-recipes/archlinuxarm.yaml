@@ -32,3 +32,6 @@ chroot_script: |
   # Enable en_US.UTF-8 locale
   sed -i -E 's/#[[:space:]]?(en_US.UTF-8[[:space:]]+UTF-8)/\1/g' /etc/locale.gen
   locale-gen
+
+  # Cleanup
+  rm -f /var/cache/pacman/pkg/* || true
