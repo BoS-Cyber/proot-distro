@@ -1,6 +1,6 @@
 import os
 
-PROGRAM_VERSION = "5.0.0-alpha.1"
+PROGRAM_VERSION = "5.0.0-alpha.2"
 PROGRAM_NAME = "proot-distro"
 
 os.umask(0o022)
