@@ -83,7 +83,11 @@ def command_backup(args, configs: dict) -> None:
         for fut in as_completed(futures):
             fut.result()
 
-    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Archiving the rootfs and plug-in...{C['RST']}")
+    if not os.path.isfile(config_file):
+        msg()
+        msg(f"{C['BRED']}Error: config file '{C['YELLOW']}{config_file}{C['BRED']}' does not exist.{C['RST']}")
+        msg()
+        sys.exit(1)
 
     configs_parent = os.path.dirname(DISTRO_CONFIGS_DIR)   # $PREFIX/etc
     configs_base   = os.path.basename(DISTRO_CONFIGS_DIR)  # proot-distro
@@ -93,7 +97,8 @@ def command_backup(args, configs: dict) -> None:
     config_rel = os.path.join(configs_base, os.path.basename(config_file))
     rootfs_rel = os.path.join(rootfs_base, distro_name)
 
-    # TODO: check whether distribution config exists.
+    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Archiving the rootfs and plug-in...{C['RST']}")
+
     # TODO: try replacing with pure Python implementation of tar archiving.
     if output_path:
         tar_cmd = ["tar", "-c", "--auto-compress", "--warning=no-file-ignored",
