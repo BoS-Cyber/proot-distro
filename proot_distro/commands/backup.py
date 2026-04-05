@@ -2,6 +2,7 @@ import os
 import stat
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from proot_distro.constants import INSTALLED_ROOTFS_DIR, DISTRO_CONFIGS_DIR, PROGRAM_NAME
 from proot_distro.colors import C, msg
@@ -54,9 +55,9 @@ def command_backup(args, configs: dict) -> None:
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Backing up {C['YELLOW']}{cfg.name}{C['CYAN']}...{C['RST']}")
 
-    # TODO: speed up with multithreading?
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Fixing file permissions in rootfs...{C['RST']}")
-    for dirpath, dirs, files in os.walk(rootfs_dir):
+
+    def _fix_dir(dirpath: str, files: list) -> None:
         try:
             os.chmod(dirpath, os.stat(dirpath).st_mode | stat.S_IRUSR | stat.S_IXUSR)
         except OSError:
@@ -73,6 +74,14 @@ def command_backup(args, configs: dict) -> None:
                         os.chmod(fpath, mode | stat.S_IRUSR)
             except OSError:
                 pass
+
+    with ThreadPoolExecutor() as pool:
+        futures = [
+            pool.submit(_fix_dir, dirpath, files)
+            for dirpath, _dirs, files in os.walk(rootfs_dir)
+        ]
+        for fut in as_completed(futures):
+            fut.result()
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Archiving the rootfs and plug-in...{C['RST']}")
 
