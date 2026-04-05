@@ -1,5 +1,7 @@
 import argparse
 import os
+import shutil
+import subprocess
 import sys
 
 from proot_distro.constants import PROGRAM_NAME
@@ -168,6 +170,37 @@ def main() -> None:
                     break
     except OSError:
         pass
+
+    # Check that proot is installed.
+    if shutil.which("proot") is None:
+        msg()
+        msg(f"{C['BRED']}Error: 'proot' is not installed.{C['RST']}")
+        msg()
+        if sys.stdin.isatty():
+            sys.stderr.write(f"{C['CYAN']}Would you like to install it now? [y/N] {C['RST']}")
+            sys.stderr.flush()
+            try:
+                answer = input().strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                answer = ""
+            if answer in ("y", "yes"):
+                msg()
+                try:
+                    subprocess.run(["pkg", "install", "-y", "-q", "proot"], check=True)
+                except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+                    msg()
+                    msg(f"{C['BRED']}Error: failed to install proot: {exc}{C['RST']}")
+                    msg()
+                    sys.exit(1)
+            else:
+                msg()
+                msg(f"{C['CYAN']}Install it manually with: {C['GREEN']}pkg install proot{C['RST']}")
+                msg()
+                sys.exit(1)
+        else:
+            msg(f"{C['CYAN']}Install it with: {C['GREEN']}pkg install proot{C['RST']}")
+            msg()
+            sys.exit(1)
 
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help", "hel", "he", "h"):
         _ensure_all_configs()
