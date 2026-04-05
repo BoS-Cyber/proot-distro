@@ -60,11 +60,29 @@ _HELP_COMMANDS = {
         msg(), show_version(), msg(),
     ),
     "backup":   lambda: (
-        msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}backup {C['CYAN']}[OPTIONS] ALIAS{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Command aliases: {C['GREEN']}bak, bkp{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Options:{C['RST']}"), msg(),
-        msg(f"  {C['GREEN']}--output [file]  {C['CYAN']}- Write tarball to file (auto-compress by extension).{C['RST']}"),
-        msg(), show_version(), msg(),
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}backup {C['CYAN']}[OPTIONS] DISTRIBUTION{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}bak, bkp{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Back up a specified distribution installation into tarball.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help           {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--output [file]  {C['CYAN']}- Write tarball to specified file.{C['RST']}\n"
+          f"                     {C['CYAN']}If not specified, the tarball will be{C['RST']}\n"
+          f"                     {C['CYAN']}printed to stdout. File extension affects{C['RST']}\n"
+          f"                     {C['CYAN']}used compression (e.g. gz, bz2, xz).{C['RST']}\n"
+          f"                     {C['CYAN']}Content sent to stdout is not compressed.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Selected distribution should be referenced by alias which can be{C['RST']}\n"
+          f"{C['CYAN']}obtained by this command: {C['GREEN']}{PROGRAM_NAME} list{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
     ),
     "restore":  lambda: (
         msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}restore {C['CYAN']}[FILENAME.TAR]{C['RST']}"),

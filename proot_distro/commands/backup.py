@@ -3,8 +3,9 @@ import stat
 import subprocess
 import sys
 
-from proot_distro.constants import INSTALLED_ROOTFS_DIR, DISTRO_CONFIGS_DIR
+from proot_distro.constants import INSTALLED_ROOTFS_DIR, DISTRO_CONFIGS_DIR, PROGRAM_NAME
 from proot_distro.colors import C, msg
+from proot_distro.commands.help import _HELP_COMMANDS
 
 
 def command_backup(args, configs: dict) -> None:
@@ -15,12 +16,16 @@ def command_backup(args, configs: dict) -> None:
         msg()
         msg(f"{C['BRED']}Error: unknown distribution '{C['YELLOW']}{distro_name}{C['BRED']}' was requested for backup.{C['RST']}")
         msg()
+        msg(f"{C['CYAN']}View supported distributions by: {C['GREEN']}{PROGRAM_NAME} list{C['RST']}")
+        msg()
         sys.exit(1)
 
     rootfs_dir = os.path.join(INSTALLED_ROOTFS_DIR, distro_name)
     if not os.path.isdir(rootfs_dir):
         msg()
         msg(f"{C['BRED']}Error: distribution '{C['YELLOW']}{distro_name}{C['BRED']}' is not installed.{C['RST']}")
+        msg()
+        msg(f"{C['CYAN']}You can install it by: {C['GREEN']}{PROGRAM_NAME} install {distro_name}{C['RST']}")
         msg()
         sys.exit(1)
 
@@ -30,24 +35,26 @@ def command_backup(args, configs: dict) -> None:
     if output_path:
         if os.path.isdir(output_path):
             msg()
-            msg(f"{C['BRED']}Error: '{C['YELLOW']}{output_path}{C['BRED']}' is a directory.{C['RST']}")
+            msg(f"{C['BRED']}Error: cannot write to '{C['YELLOW']}{output_path}{C['BRED']}' because this path is a directory.{C['RST']}")
+            _HELP_COMMANDS["backup"]()
             sys.exit(1)
         if os.path.isfile(output_path):
             msg()
-            msg(f"{C['BRED']}Error: file '{C['YELLOW']}{output_path}{C['BRED']}' already exists.{C['RST']}")
+            msg(f"{C['BRED']}Error: file '{C['YELLOW']}{output_path}{C['BRED']}' already exists. Please specify a different name.{C['RST']}")
+            _HELP_COMMANDS["backup"]()
             sys.exit(1)
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Tarball will be written to '{output_path}'.{C['RST']}")
     else:
         if sys.stdout.isatty():
             msg()
-            msg(f"{C['BRED']}Error: tarball cannot be printed to console. Please use option "
-                f"'{C['YELLOW']}--output{C['BRED']}' to specify a file or use pipe for sending the output to another program.{C['RST']}")
+            msg(f"{C['BRED']}Error: tarball cannot be printed to console. Please use option '{C['YELLOW']}--output{C['BRED']}' to specify a file or pipe the output to another command.{C['RST']}")
             msg()
             sys.exit(1)
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Tarball will be written to stdout.{C['RST']}")
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Backing up {C['YELLOW']}{cfg.name}{C['CYAN']}...{C['RST']}")
 
+    # TODO: speed up with multithreading?
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Fixing file permissions in rootfs...{C['RST']}")
     for dirpath, dirs, files in os.walk(rootfs_dir):
         try:
@@ -77,6 +84,8 @@ def command_backup(args, configs: dict) -> None:
     config_rel = os.path.join(configs_base, os.path.basename(config_file))
     rootfs_rel = os.path.join(rootfs_base, distro_name)
 
+    # TODO: check whether distribution config exists.
+    # TODO: try replacing with pure Python implementation of tar archiving.
     if output_path:
         tar_cmd = ["tar", "-c", "--auto-compress", "--warning=no-file-ignored",
                    "-f", output_path,
@@ -89,7 +98,7 @@ def command_backup(args, configs: dict) -> None:
 
     try:
         subprocess.run(tar_cmd, check=True)
-        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Finished.{C['RST']}")
+        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Finished backing up.{C['RST']}")
     except subprocess.CalledProcessError:
         if output_path:
             try:
