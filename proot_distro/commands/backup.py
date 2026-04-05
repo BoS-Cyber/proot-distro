@@ -1,12 +1,105 @@
 import os
 import stat
-import subprocess
 import sys
+import tarfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from proot_distro.constants import INSTALLED_ROOTFS_DIR, DISTRO_CONFIGS_DIR, PROGRAM_NAME
 from proot_distro.colors import C, msg
 from proot_distro.commands.help import _HELP_COMMANDS
+
+
+# Maps file-extension suffixes to tarfile compression identifiers.
+_COMPRESS_EXTS = (
+    ('.tar.gz',   'gz'),
+    ('.tgz',      'gz'),
+    ('.tar.bz2',  'bz2'),
+    ('.tbz2',     'bz2'),
+    ('.tar.xz',   'xz'),
+    ('.txz',      'xz'),
+    ('.tar',      ''),
+)
+
+# Extensions that look like compression requests but are not supported.
+_UNSUPPORTED_EXTS = ('.tar.zst', '.tzst', '.tar.lz4', '.tar.lz', '.tar.lzma', '.tlzma')
+
+
+def _compression_mode(filename: str) -> str:
+    """Return the tarfile compression suffix for *filename*'s extension.
+
+    Raises ValueError for recognised-but-unsupported formats.
+    Falls back to uncompressed ('') for unknown extensions.
+    """
+    low = filename.lower()
+    for ext, comp in _COMPRESS_EXTS:
+        if low.endswith(ext):
+            return comp
+    for ext in _UNSUPPORTED_EXTS:
+        if low.endswith(ext):
+            raise ValueError(f"Compression format '{ext}' is not supported.")
+    return ''
+
+
+def _add_path(tf: tarfile.TarFile, src: str, arcname: str) -> None:
+    """Add *src* to *tf* as *arcname*, stripping ownership info.
+
+    Block/character devices, FIFOs, and sockets are silently skipped.
+    Symlinks are stored as symlinks (not followed). Regular files and
+    directories are stored with their permissions intact.
+    """
+    try:
+        st = os.lstat(src)
+    except OSError:
+        return
+    m = st.st_mode
+    if stat.S_ISBLK(m) or stat.S_ISCHR(m) or stat.S_ISFIFO(m) or stat.S_ISSOCK(m):
+        return
+    try:
+        info = tf.gettarinfo(src, arcname=arcname)
+    except OSError:
+        return
+    info.uid = 0
+    info.gid = 0
+    info.uname = ''
+    info.gname = ''
+    if stat.S_ISREG(m):
+        try:
+            with open(src, 'rb') as fh:
+                tf.addfile(info, fh)
+        except OSError:
+            pass
+    else:
+        tf.addfile(info)  # directories and symlinks carry no data stream
+
+
+def _archive_tree(tf: tarfile.TarFile, root: str, arcroot: str) -> None:
+    """Recursively add every entry under *root* into *tf*.
+
+    Archive paths are rooted at *arcroot*.  Symlinks to subdirectories are
+    stored as symlinks; os.walk is prevented from descending into them so
+    their contents are not duplicated.  Entries within each directory are
+    sorted for deterministic output.
+    """
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, topdown=True):
+        rel = os.path.relpath(dirpath, root)
+        arc_dir = arcroot if rel == '.' else os.path.join(arcroot, rel)
+
+        _add_path(tf, dirpath, arc_dir)
+
+        # Symlinked subdirectories: archive as symlinks, don't recurse into them.
+        i = 0
+        while i < len(dirnames):
+            d = dirnames[i]
+            if os.path.islink(os.path.join(dirpath, d)):
+                _add_path(tf, os.path.join(dirpath, d), os.path.join(arc_dir, d))
+                dirnames.pop(i)
+            else:
+                i += 1
+
+        dirnames.sort()
+
+        for fname in sorted(filenames):
+            _add_path(tf, os.path.join(dirpath, fname), os.path.join(arc_dir, fname))
 
 
 def command_backup(args, configs: dict) -> None:
@@ -44,6 +137,13 @@ def command_backup(args, configs: dict) -> None:
             msg(f"{C['BRED']}Error: file '{C['YELLOW']}{output_path}{C['BRED']}' already exists. Please specify a different name.{C['RST']}")
             _HELP_COMMANDS["backup"]()
             sys.exit(1)
+        try:
+            compression = _compression_mode(output_path)
+        except ValueError as exc:
+            msg()
+            msg(f"{C['BRED']}Error: {exc}{C['RST']}")
+            msg()
+            sys.exit(1)
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Tarball will be written to '{output_path}'.{C['RST']}")
     else:
         if sys.stdout.isatty():
@@ -51,6 +151,7 @@ def command_backup(args, configs: dict) -> None:
             msg(f"{C['BRED']}Error: tarball cannot be printed to console. Please use option '{C['YELLOW']}--output{C['BRED']}' to specify a file or pipe the output to another command.{C['RST']}")
             msg()
             sys.exit(1)
+        compression = ''
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Tarball will be written to stdout.{C['RST']}")
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Backing up {C['YELLOW']}{cfg.name}{C['CYAN']}...{C['RST']}")
@@ -89,31 +190,27 @@ def command_backup(args, configs: dict) -> None:
         msg()
         sys.exit(1)
 
-    configs_parent = os.path.dirname(DISTRO_CONFIGS_DIR)   # $PREFIX/etc
-    configs_base   = os.path.basename(DISTRO_CONFIGS_DIR)  # proot-distro
-    rootfs_parent  = os.path.dirname(INSTALLED_ROOTFS_DIR)  # $PREFIX/var/lib/proot-distro
-    rootfs_base    = os.path.basename(INSTALLED_ROOTFS_DIR) # installed-rootfs
+    configs_base = os.path.basename(DISTRO_CONFIGS_DIR)    # proot-distro
+    rootfs_base  = os.path.basename(INSTALLED_ROOTFS_DIR)  # installed-rootfs
 
     config_rel = os.path.join(configs_base, os.path.basename(config_file))
     rootfs_rel = os.path.join(rootfs_base, distro_name)
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Archiving the rootfs and plug-in...{C['RST']}")
 
-    # TODO: try replacing with pure Python implementation of tar archiving.
-    if output_path:
-        tar_cmd = ["tar", "-c", "--auto-compress", "--warning=no-file-ignored",
-                   "-f", output_path,
-                   "-C", configs_parent, config_rel,
-                   "-C", rootfs_parent, rootfs_rel]
-    else:
-        tar_cmd = ["tar", "-c", "--warning=no-file-ignored",
-                   "-C", configs_parent, config_rel,
-                   "-C", rootfs_parent, rootfs_rel]
-
     try:
-        subprocess.run(tar_cmd, check=True)
+        if output_path:
+            tar_mode = f'w:{compression}' if compression else 'w:'
+            with tarfile.open(output_path, mode=tar_mode) as tf:
+                _add_path(tf, config_file, config_rel)
+                _archive_tree(tf, rootfs_dir, rootfs_rel)
+        else:
+            with tarfile.open(fileobj=sys.stdout.buffer, mode='w|') as tf:
+                _add_path(tf, config_file, config_rel)
+                _archive_tree(tf, rootfs_dir, rootfs_rel)
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Finished backing up.{C['RST']}")
-    except subprocess.CalledProcessError:
+    except (OSError, tarfile.TarError) as exc:
+        msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Failed to create archive: {exc}{C['RST']}")
         if output_path:
             try:
                 os.remove(output_path)
