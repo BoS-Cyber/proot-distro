@@ -37,19 +37,21 @@ _BUFFER_THRESHOLD = 4 << 20  # 4 MiB
 
 
 # ---------------------------------------------------------------------------
-# Worker functions for _extract_tar — called from thread-pool threads.
+# Worker functions — called from thread-pool threads.
 # ---------------------------------------------------------------------------
 
-def _tar_write_reg(dest: str, data: bytes, mode: int) -> None:
+def _write_reg(dest: str, data: bytes, mode: int) -> None:
     with open(dest, 'wb') as fh:
         fh.write(data)
-    try:
-        os.chmod(dest, stat.S_IMODE(mode))
-    except OSError:
-        pass
+    m = stat.S_IMODE(mode)
+    if m:
+        try:
+            os.chmod(dest, m)
+        except OSError:
+            pass
 
 
-def _tar_make_dir(dest: str, mode: int) -> None:
+def _make_dir(dest: str, mode: int) -> None:
     os.makedirs(dest, exist_ok=True)
     try:
         # Always guarantee owner rwx so proot can traverse and write.
@@ -58,7 +60,7 @@ def _tar_make_dir(dest: str, mode: int) -> None:
         pass
 
 
-def _tar_make_symlink(dest: str, target: str) -> None:
+def _make_symlink(dest: str, target: str) -> None:
     if os.path.lexists(dest):
         os.remove(dest)
     os.symlink(target, dest)
@@ -140,13 +142,13 @@ def _extract_tar(archive_path: str, dest_dir: str,
                 dest = os.path.join(dest_dir, name)
 
                 if member.isdir():
-                    futures.append(executor.submit(_tar_make_dir, dest, member.mode))
+                    futures.append(executor.submit(_make_dir, dest, member.mode))
 
                 elif member.issym():
                     parent = os.path.dirname(dest)
                     if parent:
                         os.makedirs(parent, exist_ok=True)
-                    futures.append(executor.submit(_tar_make_symlink, dest, member.linkname))
+                    futures.append(executor.submit(_make_symlink, dest, member.linkname))
 
                 elif member.islnk():
                     # Resolve link target and defer the copy.
@@ -172,7 +174,7 @@ def _extract_tar(archive_path: str, dest_dir: str,
                         # Read into memory; let a worker write it.
                         data = fobj.read()
                         fobj.close()
-                        futures.append(executor.submit(_tar_write_reg, dest, data, member.mode))
+                        futures.append(executor.submit(_write_reg, dest, data, member.mode))
                     else:
                         # Large file: stream to disk in the main thread to
                         # avoid buffering it entirely in memory.
@@ -225,45 +227,65 @@ def _extract_zip(archive_path: str, rootfs_dir: str, strip: int, l2s_dir: str) -
         entries = zf.infolist()
         total = len(entries)
 
-        for info in entries:
-            parts = [p for p in info.filename.split("/") if p]
-            if strip:
-                if len(parts) <= strip:
+        with ThreadPoolExecutor() as executor:
+            futures = []
+
+            for info in entries:
+                parts = [p for p in info.filename.split("/") if p]
+                if strip:
+                    if len(parts) <= strip:
+                        _on_entry(total)
+                        continue
+                    parts = parts[strip:]
+                if not parts or parts[0] == "dev":
                     _on_entry(total)
                     continue
-                parts = parts[strip:]
-            if not parts or parts[0] == "dev":
+
+                name = "/".join(parts)
+                dest = os.path.join(rootfs_dir, name)
+                attr = info.external_attr >> 16
+
+                if stat.S_ISLNK(attr):
+                    # Read symlink target in the main thread (ZipFile not thread-safe).
+                    target = zf.read(info.filename).decode("utf-8", errors="replace")
+                    parent = os.path.dirname(dest)
+                    if parent:
+                        os.makedirs(parent, exist_ok=True)
+                    futures.append(executor.submit(_make_symlink, dest, target))
+
+                elif info.filename.endswith("/") or stat.S_ISDIR(attr):
+                    futures.append(executor.submit(_make_dir, dest, attr))
+
+                else:
+                    parent = os.path.dirname(dest)
+                    if parent:
+                        os.makedirs(parent, exist_ok=True)
+                    if info.file_size <= _BUFFER_THRESHOLD:
+                        # Buffer small files in the main thread; write via worker.
+                        data = zf.read(info.filename)
+                        futures.append(executor.submit(_write_reg, dest, data, attr))
+                    else:
+                        # Stream large files to disk in the main thread.
+                        with zf.open(info) as src, open(dest, "wb") as fh:
+                            shutil.copyfileobj(src, fh)
+                        m = stat.S_IMODE(attr)
+                        if m:
+                            try:
+                                os.chmod(dest, m)
+                            except OSError:
+                                pass
+                        _on_entry(total)
+                        continue  # already counted above
+
+                # Count on submission: ZIP has random access so the main loop
+                # finishes nearly instantly — updating progress here gives a
+                # smooth bar rather than a freeze-then-burst from as_completed.
                 _on_entry(total)
-                continue
 
-            name = "/".join(parts)
-            dest = os.path.join(rootfs_dir, name)
-            attr = info.external_attr >> 16
-
-            if stat.S_ISLNK(attr):
-                target = zf.read(info.filename).decode("utf-8", errors="replace")
-                parent = os.path.dirname(dest)
-                if parent:
-                    os.makedirs(parent, exist_ok=True)
-                if os.path.lexists(dest):
-                    os.remove(dest)
-                os.symlink(target, dest)
-
-            elif info.filename.endswith("/") or stat.S_ISDIR(attr):
-                os.makedirs(dest, exist_ok=True)
-
-            else:
-                parent = os.path.dirname(dest)
-                if parent:
-                    os.makedirs(parent, exist_ok=True)
-                with zf.open(info) as src, open(dest, "wb") as fh:
-                    shutil.copyfileobj(src, fh)
-                if attr:
-                    mode = stat.S_IMODE(attr)
-                    if mode:
-                        os.chmod(dest, mode)
-
-            _on_entry(total)
+            # Drain: wait for all workers and surface any exceptions.
+            # Progress is already fully updated from the submission loop above.
+            for fut in as_completed(futures):
+                fut.result()
 
     if use_tty:
         sys.stderr.write("\r\033[K")
