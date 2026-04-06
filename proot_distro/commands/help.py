@@ -4,16 +4,33 @@ from proot_distro.colors import C, msg, show_version
 
 _HELP_COMMANDS = {
     "install":  lambda: (
-        msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}install {C['CYAN']}[OPTIONS] ALIAS{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Command aliases: {C['GREEN']}add, i, in, ins{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Install a specified Linux distribution.{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Options:{C['RST']}"), msg(),
-        msg(f"  {C['GREEN']}--help                        {C['CYAN']}- Show this help.{C['RST']}"),
-        msg(f"  {C['GREEN']}--override-alias [alias]      {C['CYAN']}- Install under a custom alias.{C['RST']}"),
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}install {C['CYAN']}[OPTIONS] DISTRIBUTION{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}add{C['RST']}, {C['GREEN']}i{C['RST']}, {C['GREEN']}in{C['RST']}, {C['GREEN']}ins{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Install a specified Linux distribution.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--name [new-name]  {C['CYAN']}- Set a custom alias for installed{C['RST']}\n"
+          f"                       {C['CYAN']}distribution.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}In case you want to use a custom rootfs download source (mirror),{C['RST']}\n"
+          f"{C['CYAN']}specify environment variable '{C['GREEN']}PD_OVERRIDE_TARBALL_URL{C['CYAN']}' as below:{C['RST']}\n"
+          "\n"
+          f"{C['GREEN']}export PD_OVERRIDE_TARBALL_URL=\"http://localhost:8080/dist.tar.gz\"{C['RST']}\n"
+          f"{C['GREEN']}proot-distro install <alias>{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Optionally specify '{C['GREEN']}PD_OVERRIDE_TARBALL_STRIP_OPT{C['CYAN']}' to define how{C['RST']}\n"
+          f"{C['CYAN']}many path components need to be stripped while extracting rootfs.{C['RST']}\n"
+          f"{C['CYAN']}Default is 1. Specify 0 if rootfs was not stored in a sub directory.{C['RST']}\n"
+        ),
+        show_version(),
         msg(),
-        msg(f"{C['CYAN']}Override tarball URL via env: {C['GREEN']}PD_OVERRIDE_TARBALL_URL{C['RST']}"),
-        msg(f"{C['CYAN']}Override checksum via env:    {C['GREEN']}PD_OVERRIDE_TARBALL_SHA256{C['RST']}"),
-        msg(), show_version(), msg(),
     ),
     "remove":   lambda: (
         msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}remove {C['CYAN']}ALIAS{C['RST']}"),
@@ -70,13 +87,13 @@ _HELP_COMMANDS = {
           "\n"
           f"{C['CYAN']}Options:{C['RST']}\n"
           "\n"
-          f"  {C['GREEN']}--help           {C['CYAN']}- Show this help information.{C['RST']}\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
           "\n"
-          f"  {C['GREEN']}--output [file]  {C['CYAN']}- Write tarball to specified file.{C['RST']}\n"
-          f"                     {C['CYAN']}If not specified, the tarball will be{C['RST']}\n"
-          f"                     {C['CYAN']}printed to stdout. File extension affects{C['RST']}\n"
-          f"                     {C['CYAN']}used compression (e.g. gz, bz2, xz).{C['RST']}\n"
-          f"                     {C['CYAN']}Content sent to stdout is not compressed.{C['RST']}\n"
+          f"  {C['GREEN']}--output [file]    {C['CYAN']}- Write tarball to specified file.{C['RST']}\n"
+          f"                       {C['CYAN']}If not specified, the tarball will be{C['RST']}\n"
+          f"                       {C['CYAN']}printed to stdout. File extension affects{C['RST']}\n"
+          f"                       {C['CYAN']}used compression (e.g. gz, bz2, xz).{C['RST']}\n"
+          f"                       {C['CYAN']}Content sent to stdout is not compressed.{C['RST']}\n"
           "\n"
           f"{C['CYAN']}Selected distribution should be referenced by alias which can be{C['RST']}\n"
           f"{C['CYAN']}obtained by this command: {C['GREEN']}{PROGRAM_NAME} list{C['RST']}\n"
