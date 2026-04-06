@@ -1,7 +1,9 @@
 import os
+import shutil
 import stat
 import sys
 import tarfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from proot_distro.constants import DISTRO_CONFIGS_DIR, INSTALLED_ROOTFS_DIR
 from proot_distro.colors import C, msg
@@ -21,12 +23,16 @@ _COMPRESS_EXTS = (
 # Extensions that look like compression requests but are not supported.
 _UNSUPPORTED_EXTS = ('.tar.zst', '.tzst', '.tar.lz4', '.tar.lz', '.tar.lzma', '.tlzma')
 
+# Regular files up to this size are pre-read into memory by the main thread
+# and written by a worker.  Larger files are streamed from tar in the main thread.
+_BUFFER_THRESHOLD = 4 << 20  # 4 MiB
+
 
 def _compression_mode(filename: str) -> str:
     """Return the tarfile compression suffix for *filename*'s extension.
 
     Raises ValueError for recognised-but-unsupported formats.
-    Falls back to transparent/auto detection ('*') for unknown extensions.
+    Falls back to transparent auto-detection ('*') for unknown extensions.
     """
     low = filename.lower()
     for ext, comp in _COMPRESS_EXTS:
@@ -38,83 +44,65 @@ def _compression_mode(filename: str) -> str:
     return '*'
 
 
-def _extract_member(tf: tarfile.TarFile, member: tarfile.TarInfo,
-                    configs_parent: str, configs_base: str,
-                    rootfs_parent: str, rootfs_base: str) -> bool:
-    """Extract a single tar member to the correct destination.
+# ---------------------------------------------------------------------------
+# Worker functions — called from thread-pool threads.
+# ---------------------------------------------------------------------------
 
-    Returns True if the entry was extracted, False if skipped.
-    """
+def _write_reg(dest: str, data: bytes, mode: int) -> None:
+    with open(dest, 'wb') as fh:
+        fh.write(data)
+    try:
+        os.chmod(dest, stat.S_IMODE(mode))
+    except OSError:
+        pass
+
+
+def _make_dir(dest: str, mode: int) -> None:
+    os.makedirs(dest, exist_ok=True)
+    try:
+        os.chmod(dest, stat.S_IMODE(mode))
+    except OSError:
+        pass
+
+
+def _make_symlink(dest: str, target: str) -> None:
+    os.symlink(target, dest)
+
+
+def _make_hardlink(dest: str, link_src: str) -> None:
+    try:
+        os.link(link_src, dest)
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Main-thread helpers.
+# ---------------------------------------------------------------------------
+
+def _remove_existing(dest: str, member: tarfile.TarInfo) -> None:
+    """Remove any existing filesystem entry at *dest* before extraction."""
+    try:
+        if os.path.islink(dest) or os.path.isfile(dest):
+            os.remove(dest)
+        elif os.path.isdir(dest) and not member.isdir():
+            shutil.rmtree(dest)
+    except OSError:
+        pass
+
+
+def _route(member: tarfile.TarInfo,
+           configs_parent: str, configs_base: str,
+           rootfs_parent: str, rootfs_base: str):
+    """Return *(dest_root, dest)* for *member*, or *(None, None)* to skip."""
     name = member.name.lstrip('/')
-
     if name.startswith(configs_base + '/') or name == configs_base:
         dest_root = configs_parent
     elif name.startswith(rootfs_base + '/') or name == rootfs_base:
         dest_root = rootfs_parent
     else:
-        return False
-
-    dest = os.path.join(dest_root, name)
-
-    # Remove any existing entry at the destination to avoid conflicts.
-    try:
-        if os.path.islink(dest) or os.path.isfile(dest):
-            os.remove(dest)
-        elif os.path.isdir(dest):
-            # Only remove non-empty dirs if the tar entry is not a dir itself;
-            # for directories we merge rather than replace.
-            if not member.isdir():
-                import shutil
-                shutil.rmtree(dest)
-    except OSError:
-        pass
-
-    if member.isdir():
-        os.makedirs(dest, exist_ok=True)
-        try:
-            os.chmod(dest, stat.S_IMODE(member.mode))
-        except OSError:
-            pass
-        return True
-
-    parent = os.path.dirname(dest)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-
-    if member.issym():
-        os.symlink(member.linkname, dest)
-        return True
-
-    if member.islnk():
-        # Hard link — resolve target within same dest_root.
-        link_target = os.path.join(dest_root, member.linkname.lstrip('/'))
-        try:
-            os.link(link_target, dest)
-        except OSError:
-            pass
-        return True
-
-    if member.isreg():
-        fobj = tf.extractfile(member)
-        if fobj is None:
-            return False
-        try:
-            with open(dest, 'wb') as out:
-                while True:
-                    chunk = fobj.read(1 << 17)   # 128 KiB
-                    if not chunk:
-                        break
-                    out.write(chunk)
-        finally:
-            fobj.close()
-        try:
-            os.chmod(dest, stat.S_IMODE(member.mode))
-        except OSError:
-            pass
-        return True
-
-    # Skip device files, FIFOs, sockets, etc.
-    return False
+        return None, None
+    return dest_root, os.path.join(dest_root, name)
 
 
 def command_restore(args, configs: dict) -> None:
@@ -163,7 +151,6 @@ def command_restore(args, configs: dict) -> None:
             bar = "#" * (pct // 5) + "-" * (20 - pct // 5)
             sys.stderr.write(f"\r{pfx}[{bar}] {pct:3d}%  {done} / {total} files{C['RST']}")
         else:
-            # Streaming mode: no total known up front — show a spinner/counter.
             sys.stderr.write(f"\r{pfx}{done} files extracted...{C['RST']}")
         sys.stderr.flush()
 
@@ -173,29 +160,86 @@ def command_restore(args, configs: dict) -> None:
             tar_mode = f'r:{comp}' if comp != '*' else 'r:*'
             open_kwargs = dict(name=tarball, mode=tar_mode)
         else:
-            # stdin — always streaming, uncompressed (caller must decompress).
+            # stdin — always streaming; caller must decompress.
             open_kwargs = dict(fileobj=sys.stdin.buffer, mode='r|')
 
         with tarfile.open(**open_kwargs) as tf:
+            # Seekable file: pre-collect members for an accurate total count.
+            # Streaming stdin: iterate on-the-fly; total is unknown (shown as counter).
             if tarball:
-                # Seekable: pre-collect members for accurate progress bar.
-                members = [m for m in tf.getmembers()
-                           if not (m.isblk() or m.ischr() or m.isfifo())]
-                total = len(members)
-                for member in members:
-                    _extract_member(tf, member,
-                                    configs_parent, configs_base,
-                                    rootfs_parent, rootfs_base)
-                    _on_entry(total)
+                all_members = [m for m in tf.getmembers()
+                               if not (m.isblk() or m.ischr() or m.isfifo())]
+                total = len(all_members)
             else:
-                # Streaming: iterate as entries arrive; total unknown.
-                for member in tf:
-                    if member.isblk() or member.ischr() or member.isfifo():
+                all_members = tf          # lazy iterator
+                total = 0
+
+            with ThreadPoolExecutor() as executor:
+                futures = []
+
+                for member in all_members:
+                    if not tarball and (member.isblk() or member.ischr() or member.isfifo()):
                         continue
-                    _extract_member(tf, member,
-                                    configs_parent, configs_base,
-                                    rootfs_parent, rootfs_base)
-                    _on_entry(0)
+
+                    dest_root, dest = _route(member,
+                                             configs_parent, configs_base,
+                                             rootfs_parent, rootfs_base)
+                    if dest is None:
+                        continue
+
+                    _remove_existing(dest, member)
+
+                    if member.isdir():
+                        # Parent creation handled inside _make_dir via makedirs.
+                        futures.append(executor.submit(_make_dir, dest, member.mode))
+
+                    elif member.issym():
+                        parent = os.path.dirname(dest)
+                        if parent:
+                            os.makedirs(parent, exist_ok=True)
+                        futures.append(executor.submit(_make_symlink, dest, member.linkname))
+
+                    elif member.islnk():
+                        link_src = os.path.join(dest_root, member.linkname.lstrip('/'))
+                        parent = os.path.dirname(dest)
+                        if parent:
+                            os.makedirs(parent, exist_ok=True)
+                        futures.append(executor.submit(_make_hardlink, dest, link_src))
+
+                    elif member.isreg():
+                        fobj = tf.extractfile(member)
+                        if fobj is None:
+                            continue
+                        parent = os.path.dirname(dest)
+                        if parent:
+                            os.makedirs(parent, exist_ok=True)
+                        if member.size <= _BUFFER_THRESHOLD:
+                            # Read into memory; let a worker write it.
+                            data = fobj.read()
+                            fobj.close()
+                            futures.append(executor.submit(_write_reg, dest, data, member.mode))
+                        else:
+                            # Stream large file in the main thread to avoid
+                            # buffering it entirely in memory.
+                            try:
+                                with open(dest, 'wb') as out:
+                                    while True:
+                                        chunk = fobj.read(1 << 17)  # 128 KiB
+                                        if not chunk:
+                                            break
+                                        out.write(chunk)
+                                try:
+                                    os.chmod(dest, stat.S_IMODE(member.mode))
+                                except OSError:
+                                    pass
+                            finally:
+                                fobj.close()
+                            _on_entry(total)  # progress for large file immediately
+
+                # Drain all queued write tasks; update progress as each finishes.
+                for fut in as_completed(futures):
+                    fut.result()
+                    _on_entry(total)
 
         if use_tty:
             sys.stderr.write("\r\033[K")

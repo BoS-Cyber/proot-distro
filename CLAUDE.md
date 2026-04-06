@@ -124,7 +124,7 @@ The wheel is built with `setuptools>=77` and targets Metadata-Version 2.4. Uploa
 | `commands/login.py` | `command_login()` and its private helpers |
 | `commands/list.py` | `command_list()` |
 | `commands/backup.py` | `command_backup()`, `_compression_mode()`, `_iter_entries()`, `_prepare_entry()`, `_write_entry()` |
-| `commands/restore.py` | `command_restore()` |
+| `commands/restore.py` | `command_restore()`, `_compression_mode()`, `_route()`, `_remove_existing()`, `_write_reg()`, `_make_dir()`, `_make_symlink()`, `_make_hardlink()` |
 | `commands/clear_cache.py` | `command_clear_cache()` |
 | `commands/copy.py` | `command_copy()`, `_resolve_copy_path()` |
 | `commands/help.py` | `command_help()`, `_HELP_COMMANDS` |
@@ -238,6 +238,17 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 - **Permission fix**: before archiving, a multithreaded walk ensures all dirs have `r-x` and all files have at least `r--` (executables keep their `x` bit) so tar can read them.
 - **Progress bar**: TTY-only, written to stderr in the format `[*] [####----] XX%  N / Total files`, updated after each entry is written (main thread only, no locking needed). Bar is cleared with `\r\033[K` on both success and error.
 
+### Restore
+
+`command_restore()` uses a pure-Python tar implementation (no `tar` subprocess), mirroring the backup approach.
+
+- **Compression** is inferred from the input filename extension via `_compression_mode()`: same extension table as backup (`.tar.gz`/`.tgz` → gzip, etc.); recognised-but-unsupported formats raise a clear error; unknown extensions use tarfile's transparent auto-detection (`r:*`). Reading from stdin is always uncompressed streaming (`r|`); the caller must decompress before piping.
+- **Entry routing**: each member's path is matched against `proot-distro/` (→ `configs_parent`) or `installed-rootfs/` (→ `rootfs_parent`); anything else is silently skipped.
+- **Conflict handling**: existing files and symlinks at the destination are removed before extraction; existing directories are merged (not replaced) when the incoming entry is also a directory, or removed with `shutil.rmtree` otherwise.
+- **Entry types**: regular files written with mode applied via `os.chmod`; symlinks created with `os.symlink`; hard links resolved within the same dest root via `os.link`; directories created with `os.makedirs` + `os.chmod`; block/character devices and FIFOs are silently skipped.
+- **Multithreading**: reading from the tar stream is always sequential in the main thread (mandatory — tar is inherently sequential). Filesystem writes are parallelised via `ThreadPoolExecutor`. Files ≤ 4 MiB are read into `bytes` in the main thread then dispatched to a worker (`_write_reg`). Files > 4 MiB are streamed directly to disk in the main thread to avoid memory pressure. Dirs, symlinks, and hard links are dispatched to workers (`_make_dir`, `_make_symlink`, `_make_hardlink`). After all members are consumed, remaining futures are drained with `as_completed`.
+- **Progress bar**: TTY-only, written to stderr, always updated from the main thread (no locking needed). Seekable file: members pre-collected → accurate `[####----] XX%  N / Total files` bar. Streaming stdin: total unknown → `N files extracted...` counter. Large files (streamed in main thread) update the bar immediately; all other entries update it as their futures complete via `as_completed`. Bar is cleared with `\r\033[K` on both success and error.
+
 ### Fake sysdata
 
 On login, fake `/proc` and `/sys` entries are written to `$PREFIX/var/lib/proot-distro/` and bind-mounted read-only. This satisfies apps that read kernel info on Android where real `/proc/stat` etc. are unreadable. Constants `_FAKE_LOADAVG`, `_FAKE_STAT`, `_FAKE_UPTIME`, `_FAKE_VMSTAT` are hardcoded in `proot_distro/sysdata.py`.
@@ -255,3 +266,4 @@ Per-command help text is in `_HELP_COMMANDS` dict (lambdas) in `proot_distro/com
 - 32-bit support in `arch.py`: `ctypes` `personality()` syscall, no `lscpu`
 - Downloads: `urllib.request`, no `curl`
 - Backup archiving: `tarfile` module, no `tar` subprocess
+- Restore extraction: `tarfile` module, no `tar` subprocess
