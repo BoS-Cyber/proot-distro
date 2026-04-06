@@ -146,7 +146,7 @@ def _install_termux_rootfs(archive_path: str, rootfs_dir: str, strip: int) -> No
 
 def command_install(args, configs: dict) -> None:
     distro_name = args.alias
-    override_alias = getattr(args, "override_alias", None)
+    custom_dist_name = getattr(args, "custom_dist_name", None)
 
     if distro_name not in configs:
         msg()
@@ -159,28 +159,28 @@ def command_install(args, configs: dict) -> None:
     cfg = configs[distro_name]
     install_name = distro_name
 
-    if override_alias:
-        if not _validate_alias(override_alias):
+    if custom_dist_name:
+        if not _validate_alias(custom_dist_name):
             msg()
-            msg(f"{C['BRED']}Error: invalid alias '{C['YELLOW']}{override_alias}{C['BRED']}'. "
+            msg(f"{C['BRED']}Error: invalid alias '{C['YELLOW']}{custom_dist_name}{C['BRED']}'. "
                 f"Must start with alphanumeric and contain only [a-z0-9_.+-].{C['RST']}")
             msg()
             sys.exit(1)
-        if os.path.exists(os.path.join(DISTRO_CONFIGS_DIR, override_alias + ".yaml")) \
-                or os.path.exists(os.path.join(DISTRO_CONFIGS_DIR, override_alias + ".override.yaml")):
+        if os.path.exists(os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".yaml")) \
+                or os.path.exists(os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".override.yaml")):
             msg()
-            msg(f"{C['BRED']}Error: distribution with alias '{C['YELLOW']}{override_alias}{C['BRED']}' already exists.{C['RST']}")
+            msg(f"{C['BRED']}Error: distribution with alias '{C['YELLOW']}{custom_dist_name}{C['BRED']}' already exists.{C['RST']}")
             msg()
             sys.exit(1)
         # Create override config with the new alias appended to name.
-        override_path = os.path.join(DISTRO_CONFIGS_DIR, override_alias + ".override.yaml")
+        override_path = os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".override.yaml")
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Creating override config '{override_path}'...{C['RST']}")
         with open(cfg.config_path) as fh:
             orig_data = yaml.safe_load(fh)
-        orig_data["name"] = f"{cfg.name} - {override_alias}"
+        orig_data["name"] = f"{cfg.name} - {custom_dist_name}"
         _write_yaml(override_path, orig_data)
-        install_name = override_alias
-        cfg = load_config(override_path, override_alias)
+        install_name = custom_dist_name
+        cfg = load_config(override_path, custom_dist_name)
 
     rootfs_dir = os.path.join(INSTALLED_ROOTFS_DIR, install_name)
     if os.path.isdir(rootfs_dir):
@@ -220,8 +220,8 @@ def command_install(args, configs: dict) -> None:
             shutil.rmtree(rootfs_dir)
         except OSError:
             pass
-        if override_alias:
-            override_path = os.path.join(DISTRO_CONFIGS_DIR, override_alias + ".override.yaml")
+        if custom_dist_name:
+            override_path = os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".override.yaml")
             try:
                 os.remove(override_path)
             except OSError:
