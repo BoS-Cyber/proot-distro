@@ -8,7 +8,7 @@ _HELP_COMMANDS = {
           "\n"
           f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}install {C['CYAN']}[OPTIONS] DISTRIBUTION{C['RST']}\n"
           "\n"
-          f"{C['CYAN']}Command aliases: {C['GREEN']}add{C['RST']}, {C['GREEN']}i{C['RST']}, {C['GREEN']}in{C['RST']}, {C['GREEN']}ins{C['RST']}\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}add{C['CYAN']}, {C['GREEN']}i{C['CYAN']}, {C['GREEN']}in{C['CYAN']}, {C['GREEN']}ins{C['RST']}\n"
           "\n"
           f"{C['CYAN']}Install a specified Linux distribution.{C['RST']}\n"
           "\n"
@@ -33,55 +33,180 @@ _HELP_COMMANDS = {
         msg(),
     ),
     "remove":   lambda: (
-        msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}remove {C['CYAN']}ALIAS{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Command aliases: {C['GREEN']}rm{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Remove a specified Linux distribution. No confirmation prompt.{C['RST']}"),
-        msg(), show_version(), msg(),
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}remove {C['CYAN']}DISTRIBUTION{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}rm{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Remove a specified Linux distribution.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Be careful when using it because you will not be prompted for{C['RST']}\n"
+          f"{C['CYAN']}confirmation and all data saved within the distribution will{C['RST']}\n"
+          f"{C['CYAN']}instantly gone.{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
     ),
     "rename":   lambda: (
-        msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}rename {C['CYAN']}ORIG-ALIAS NEW-ALIAS{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Command aliases: {C['GREEN']}mv{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Rename an installed distribution.{C['RST']}"),
-        msg(), show_version(), msg(),
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}rename {C['CYAN']}OLDNAME NEWNAME{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}mv{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Rename an installed distribution.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Note that renaming default distribution will take a while{C['RST']}\n"
+          f"{C['CYAN']}as PRoot-Distro has to update symlinks. If user renames a{C['RST']}\n"
+          f"{C['CYAN']}default distribution, the plug-in copy will be created.{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
     ),
     "reset":    lambda: (
-        msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}reset {C['CYAN']}ALIAS{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Reinstall the specified Linux distribution from scratch.{C['RST']}"),
-        msg(), show_version(), msg(),
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}reset {C['CYAN']}DISTRIBUTION{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Reinstall the specified Linux distribution from scratch.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Be careful when using it because you will not be prompted for{C['RST']}\n"
+          f"{C['CYAN']}confirmation and all data saved within the distribution will{C['RST']}\n"
+          f"{C['CYAN']}instantly gone.{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
     ),
     "login":    lambda: (
-        msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}login {C['CYAN']}[OPTIONS] ALIAS [-- COMMAND]{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Command aliases: {C['GREEN']}sh{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Options:{C['RST']}"), msg(),
-        msg(f"  {C['GREEN']}--user [user]        {C['CYAN']}- Login as specified user (default: root).{C['RST']}"),
-        msg(f"  {C['GREEN']}--fix-low-ports      {C['CYAN']}- Remap protected ports to higher numbers.{C['RST']}"),
-        msg(f"  {C['GREEN']}--isolated           {C['CYAN']}- No access to host filesystem.{C['RST']}"),
-        msg(f"  {C['GREEN']}--termux-home        {C['CYAN']}- Mount Termux home into the distro.{C['RST']}"),
-        msg(f"  {C['GREEN']}--shared-tmp         {C['CYAN']}- Mount Termux tmp to /tmp.{C['RST']}"),
-        msg(f"  {C['GREEN']}--bind [path:path]   {C['CYAN']}- Custom bind mount (repeatable).{C['RST']}"),
-        msg(f"  {C['GREEN']}--no-link2symlink    {C['CYAN']}- Disable hardlink emulation.{C['RST']}"),
-        msg(f"  {C['GREEN']}--no-sysvipc         {C['CYAN']}- Disable System V IPC emulation.{C['RST']}"),
-        msg(f"  {C['GREEN']}--no-kill-on-exit    {C['CYAN']}- Wait for all processes before exit.{C['RST']}"),
-        msg(f"  {C['GREEN']}--no-arch-warning    {C['CYAN']}- Suppress 32-bit arch warnings.{C['RST']}"),
-        msg(f"  {C['GREEN']}--kernel [string]    {C['CYAN']}- Fake kernel release string.{C['RST']}"),
-        msg(f"  {C['GREEN']}--hostname [string]  {C['CYAN']}- Custom hostname.{C['RST']}"),
-        msg(f"  {C['GREEN']}--work-dir [path]    {C['CYAN']}- Set working directory.{C['RST']}"),
-        msg(f"  {C['GREEN']}--env VAR=val        {C['CYAN']}- Set environment variable (repeatable).{C['RST']}"),
-        msg(), show_version(), msg(),
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}login {C['CYAN']}[OPTIONS] DISTRIBUTION [-- COMMAND]{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}sh{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Spawn a shell for specified distribution or execute custom command.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--user [user]      {C['CYAN']}- Login as specified user instead of 'root'.{C['RST']}\n"
+          f"                       {C['CYAN']}Not applicable for distribution 'termux'.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--fix-low-ports    {C['CYAN']}- Modify bindings to protected ports to use{C['RST']}\n"
+          f"                       {C['CYAN']}a higher port number.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--isolated         {C['CYAN']}- Run isolated environment without access{C['RST']}\n"
+          f"                       {C['CYAN']}to host file system.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--termux-home      {C['CYAN']}- Mount Termux home directory to /root.{C['RST']}\n"
+          f"                       {C['CYAN']}Takes priority over '{C['GREEN']}--isolated{C['CYAN']}' option.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--shared-tmp       {C['CYAN']}- Mount Termux temp directory to /tmp.{C['RST']}\n"
+          f"                       {C['CYAN']}Takes priority over '{C['GREEN']}--isolated{C['CYAN']}' option.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--bind [src:dest]  {C['CYAN']}- Custom file system binding. Can be specified{C['RST']}\n"
+          f"                       {C['CYAN']}multiple times.{C['RST']}\n"
+          f"                       {C['CYAN']}Takes priority over '{C['GREEN']}--isolated{C['CYAN']}' option.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--no-link2symlink  {C['CYAN']}- Disable hardlink emulation by proot.{C['RST']}\n"
+          f"                       {C['CYAN']}Adviseable only on devices with SELinux{C['RST']}\n"
+          f"                       {C['CYAN']}in permissive mode. Not applicable for{C['RST']}\n"
+          f"                       {C['CYAN']}distribution 'termux'.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--no-sysvipc       {C['CYAN']}- Disable System V IPC emulation by proot.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--no-kill-on-exit  {C['CYAN']}- Wait until all running processes will finish{C['RST']}\n"
+          f"                       {C['CYAN']}before exiting. This will cause proot to{C['RST']}\n"
+          f"                       {C['CYAN']}freeze if you are running daemons.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--no-arch-warning  {C['CYAN']}- Suppress warning about CPU not supporting 32-bit{C['RST']}\n"
+          f"                       {C['CYAN']}instructions.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--kernel [text]    {C['CYAN']}- Customize Linux kernel release string shown by{C['RST']}\n"
+          f"                       {C['CYAN']}uname command.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--hostname [text]  {C['CYAN']}- Customize system host name.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--work-dir [path]  {C['CYAN']}- Set the working directory.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--env ENV=val      {C['CYAN']}- Set environment variable. Can be specified{C['RST']}\n"
+          f"                       {C['CYAN']}multiple times.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Put '{C['GREEN']}--{C['CYAN']}' if you wish to stop command line processing and pass{C['RST']}\n"
+          f"{C['CYAN']}options as shell arguments.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}If no '{C['GREEN']}--isolated{C['CYAN']}' option given, the following host directories{C['RST']}\n"
+          f"{C['CYAN']}will be available:{C['RST']}\n"
+          "\n"
+          f"  {C['CYAN']}* {C['YELLOW']}/apex {C['CYAN']}(only Android 10+){C['RST']}\n"
+          f"  {C['CYAN']}* {C['YELLOW']}/data/dalvik-cache{C['RST']}\n"
+          f"  {C['CYAN']}* {C['YELLOW']}/data/data/@TERMUX_APP_PACKAGE@{C['RST']}\n"
+          f"  {C['CYAN']}* {C['YELLOW']}/sdcard{C['RST']}\n"
+          f"  {C['CYAN']}* {C['YELLOW']}/storage{C['RST']}\n"
+          f"  {C['CYAN']}* {C['YELLOW']}/system{C['RST']}\n"
+          f"  {C['CYAN']}* {C['YELLOW']}/vendor{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}This should be enough to get Termux utilities like termux-api or{C['RST']}\n"
+          f"{C['CYAN']}termux-open get working. If they do not work for some reason,{C['RST']}\n"
+          f"{C['CYAN']}make sure they are properly set in {C['YELLOW']}/etc/environment{C['CYAN']}.{C['RST']}\n"
+          f"{C['CYAN']}Also check whether they define variables like ANDROID_DATA,{C['RST']}\n"
+          f"{C['CYAN']}ANDROID_ROOT, BOOTCLASSPATH and others which are usually set{C['RST']}\n"
+          f"{C['CYAN']}in Termux sessions.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}If issue occurs only after su/sudo use, then likely your PAM{C['RST']}\n"
+          f"{C['CYAN']}configuration doesn't load {C['YELLOW']}/etc/environment{C['CYAN']} and you need to fix{C['RST']}\n"
+          f"{C['CYAN']}it by enabling pam_env.so in /etc/pam.d configuration.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Example PAM configuration line:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}session  required  pam_env.so readenv=1{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}You need to append it to {C['YELLOW']}/etc/pam.d/su{C['CYAN']}, {C['YELLOW']}/etc/pam.d/sudo{C['CYAN']} or other{C['RST']}\n"
+          f"{C['CYAN']}file depending on distribution.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}When using distribution 'termux' some of mentioned directories{C['RST']}\n"
+          f"{C['CYAN']}such as /system are always mounted to satisfy requirements.{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
     ),
     "list":     lambda: (
-        msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}list{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Command aliases: {C['GREEN']}li, ls{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Options:{C['RST']}"), msg(),
-        msg(f"  {C['GREEN']}--verbose   {C['CYAN']}- Detailed output.{C['RST']}"),
-        msg(), show_version(), msg(),
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}list {C['CYAN']}[OPTIONS]{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}li{C['CYAN']}, {C['GREEN']}ls{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--verbose          {C['CYAN']}- Detailed output.{C['RST']}\n"
+          "\n"
+        ),
+        show_version(),
+        msg(),
     ),
     "backup":   lambda: (
         msg(
           "\n"
           f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}backup {C['CYAN']}[OPTIONS] DISTRIBUTION{C['RST']}\n"
           "\n"
-          f"{C['CYAN']}Command aliases: {C['GREEN']}bak, bkp{C['RST']}\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}bak{C['CYAN']}, {C['GREEN']}bkp{C['RST']}\n"
           "\n"
           f"{C['CYAN']}Back up a specified distribution installation into tarball.{C['RST']}\n"
           "\n"
@@ -102,59 +227,126 @@ _HELP_COMMANDS = {
         msg(),
     ),
     "restore":  lambda: (
-        msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}restore {C['CYAN']}[FILENAME.TAR]{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Restore from a backup tarball, or pipe from stdin (uncompressed).{C['RST']}"),
-        msg(), show_version(), msg(),
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}restore {C['CYAN']}BACKUP_FILE{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Restore distribution installation from a specified tarball. If{C['RST']}\n"
+          f"{C['CYAN']}file name is not specified, it will be assumed that tarball is{C['RST']}\n"
+          f"{C['CYAN']}being piped from stdin.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Archive compression is determined automatically from the file{C['RST']}\n"
+          f"{C['CYAN']}extension. When archive content is piped it is expected that{C['RST']}\n"
+          f"{C['CYAN']}data is not compressed.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Important note: there are no any sanity check being performed{C['RST']}\n"
+          f"{C['CYAN']}on the supplied tarballs. Be careful when using this command as{C['RST']}\n"
+          f"{C['CYAN']}data loss may happen when the wrong tarball was used.{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
     ),
     "clear-cache": lambda: (
-        msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}clear-cache{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Command aliases: {C['GREEN']}clear, cl{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Remove all cached rootfs archives.{C['RST']}"),
-        msg(), show_version(), msg(),
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}clear-cache{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}clear, cl{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Remove all cached rootfs archives.{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
     ),
     "copy":     lambda: (
-        msg(), msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}copy {C['CYAN']}[OPTIONS] [DIST:]SRC [DIST:]DEST{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Command aliases: {C['GREEN']}cp{C['RST']}"),
-        msg(), msg(f"{C['CYAN']}Options:{C['RST']}"), msg(),
-        msg(f"  {C['GREEN']}--move     {C['CYAN']}- Move instead of copying.{C['RST']}"),
-        msg(f"  {C['GREEN']}--verbose  {C['CYAN']}- Show copied files.{C['RST']}"),
-        msg(), show_version(), msg(),
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}copy {C['CYAN']}[OPTIONS] [DIST:]SRC [DIST:]DEST{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}cp{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Copy files from/to distribution.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Both source and destination arguments may be either as a local{C['RST']}\n"
+          f"{C['CYAN']}path or path of file inside distribution container.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--move             {C['CYAN']}- Move instead of copying.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--verbose          {C['CYAN']}- Show the log of copied files.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Glob is not supported. Only one file or directory can be copied{C['RST']}\n"
+          f"{C['CYAN']}at a time.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Example how to copy local file to distribution:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}{PROGRAM_NAME} copy ./file.txt ubuntu:/root/file.txt{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
     ),
 }
 
 
-def command_help(args, configs: dict) -> None:
-    msg()
-    msg(f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME}{C['CYAN']} [COMMAND] [ARGUMENTS]{C['RST']}")
-    msg()
-    msg(f"{C['CYAN']}PRoot-Distro is a utility for managing Linux proot containers{C['RST']}")
-    msg(f"{C['CYAN']}on Termux. It provides a standardized interface to install,{C['RST']}")
-    msg(f"{C['CYAN']}launch, and manage Linux distributions.{C['RST']}")
-    msg()
-    msg(f"{C['CYAN']}List of available commands:{C['RST']}")
-    msg()
-    msg(f"  {C['GREEN']}help         {C['CYAN']}- Show this help information.{C['RST']}")
-    msg(f"  {C['GREEN']}backup       {C['CYAN']}- Backup a specified distribution.{C['RST']}")
-    msg(f"  {C['GREEN']}install      {C['CYAN']}- Install a specified Linux distribution.{C['RST']}")
-    msg(f"  {C['GREEN']}list         {C['CYAN']}- List supported distributions and their{C['RST']}")
-    msg(f"                 {C['CYAN']}installation status.{C['RST']}")
-    msg(f"  {C['GREEN']}login        {C['CYAN']}- Start login shell for the specified distribution.{C['RST']}")
-    msg(f"  {C['GREEN']}remove       {C['CYAN']}- Delete a specified Linux distribution.{C['RST']}")
-    msg(f"                 {C['RED']}WARNING: this command destroys data!{C['RST']}")
-    msg(f"  {C['GREEN']}rename       {C['CYAN']}- Rename installed distribution.{C['RST']}")
-    msg(f"  {C['GREEN']}reset        {C['CYAN']}- Reinstall from scratch a specified distribution.{C['RST']}")
-    msg(f"                 {C['RED']}WARNING: this command destroys data!{C['RST']}")
-    msg(f"  {C['GREEN']}restore      {C['CYAN']}- Restore a specified distribution.{C['RST']}")
-    msg(f"                 {C['RED']}WARNING: this command destroys data!{C['RST']}")
-    msg(f"  {C['GREEN']}clear-cache  {C['CYAN']}- Clear cache of downloaded files.{C['RST']}")
-    msg(f"  {C['GREEN']}copy         {C['CYAN']}- Copy files from/to distribution.{C['RST']}")
-    msg()
-    msg(f"{C['CYAN']}Each command has its own help: {C['GREEN']}{PROGRAM_NAME} <command> --help{C['RST']}")
-    msg()
-    msg(f"{C['CYAN']}Runtime data directory:{C['RST']}")
-    msg(f"{C['YELLOW']}  {RUNTIME_DIR}{C['RST']}")
-    msg()
-    msg(f"{C['CYAN']}If you have issues with proot, try setting {C['GREEN']}PROOT_NO_SECCOMP=1{C['RST']}")
-    msg()
+def command_help() -> None:
+    msg(
+      "\n"
+      f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME}{C['CYAN']} [COMMAND] [ARGUMENTS]{C['RST']}\n"
+      "\n"
+      f"{C['CYAN']}PRoot-Distro is an utility that makes it simple to install,{C['RST']}\n"
+      f"{C['CYAN']}manage and run rootless containers in Termux. It creates{C['RST']}\n"
+      f"{C['CYAN']}environments mimicking a standard Linux chroot among with{C['RST']}\n"
+      f"{C['CYAN']}support of directory bindings and foreign CPU emulation.{C['RST']}\n"
+      f"{C['CYAN']}Everything because of proot used as container engine.{C['RST']}\n"
+      "\n"
+      f"{C['CYAN']}List of the available commands:{C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}help         {C['CYAN']}- Show this help information.{C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}backup       {C['CYAN']}- Backup a specified distribution.{C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}install      {C['CYAN']}- Install a specified distribution.{C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}list         {C['CYAN']}- List supported distributions and their{C['RST']}\n"
+      f"                 {C['CYAN']}installation status.{C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}login        {C['CYAN']}- Start login shell for the specified distribution.{C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}remove       {C['CYAN']}- Delete a specified distribution.{C['RST']}\n"
+      f"                 {C['RED']}WARNING: this command destroys data!{C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}rename       {C['CYAN']}- Rename installed distribution.{C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}reset        {C['CYAN']}- Reinstall from scratch a specified distribution.{C['RST']}\n"
+      f"                 {C['RED']}WARNING: this command destroys data!{C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}restore      {C['CYAN']}- Restore a specified distribution.{C['RST']}\n"
+      f"                 {C['RED']}WARNING: this command destroys data!{C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}clear-cache  {C['CYAN']}- Clear cache of downloaded files. {C['RST']}\n"
+      "\n"
+      f"  {C['GREEN']}copy         {C['CYAN']}- Copy files from/to distribution. {C['RST']}\n"
+      "\n"
+      f"{C['CYAN']}Each of commands has its own help information. To view it, just{C['RST']}\n"
+      f"{C['CYAN']}supply a '{C['GREEN']}--help{C['CYAN']}' argument to chosen command.{C['RST']}\n"
+      "\n"
+      f"{C['CYAN']}Hint: type command '{C['GREEN']}{PROGRAM_NAME} list{C['CYAN']}' to get a list of the{C['RST']}\n"
+      f"{C['CYAN']}supported distributions. Pick a distro alias and run the next{C['RST']}\n"
+      f"{C['CYAN']}command to install it: {C['GREEN']}{PROGRAM_NAME} install <alias>{C['RST']}\n"
+      "\n"
+      f"{C['CYAN']}Runtime data is stored at this location:{C['RST']}\n"
+      "\n"
+      f"  {C['YELLOW']}{RUNTIME_DIR}{C['RST']}\n"
+      "\n"
+      f"{C['CYAN']}If you have issues with proot during installation or login, try{C['RST']}\n"
+      f"{C['CYAN']}to set '{C['GREEN']}PROOT_NO_SECCOMP=1{C['CYAN']}' environment variable.{C['RST']}\n"
+    )
     show_version()
     msg()

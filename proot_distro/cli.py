@@ -203,9 +203,7 @@ def main() -> None:
             sys.exit(1)
 
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help", "hel", "he", "h"):
-        _ensure_all_configs()
-        configs = discover_configs()
-        command_help(None, configs)
+        command_help()
         sys.exit(0)
 
     raw_args = sys.argv[1:]
