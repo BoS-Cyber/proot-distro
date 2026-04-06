@@ -9,39 +9,28 @@ from proot_distro.constants import DISTRO_CONFIGS_DIR, INSTALLED_ROOTFS_DIR
 from proot_distro.colors import C, msg
 
 
-# Maps file-extension suffixes to tarfile open-mode read identifiers.
-_COMPRESS_EXTS = (
-    ('.tar.gz',   'gz'),
-    ('.tgz',      'gz'),
-    ('.tar.bz2',  'bz2'),
-    ('.tbz2',     'bz2'),
-    ('.tar.xz',   'xz'),
-    ('.txz',      'xz'),
-    ('.tar',      ''),
+# Magic-byte signatures used to identify compressed streams.
+_MAGIC_COMPRESS = (
+    (b'\x1f\x8b',      'gz'),   # gzip
+    (b'BZh',           'bz2'),  # bzip2
+    (b'\xfd7zXZ\x00',  'xz'),   # xz
 )
-
-# Extensions that look like compression requests but are not supported.
-_UNSUPPORTED_EXTS = ('.tar.zst', '.tzst', '.tar.lz4', '.tar.lz', '.tar.lzma', '.tlzma')
 
 # Regular files up to this size are pre-read into memory by the main thread
 # and written by a worker.  Larger files are streamed from tar in the main thread.
 _BUFFER_THRESHOLD = 4 << 20  # 4 MiB
 
 
-def _compression_mode(filename: str) -> str:
-    """Return the tarfile compression suffix for *filename*'s extension.
+def _detect_compression(header: bytes) -> str:
+    """Return the tarfile compression mode inferred from *header* magic bytes.
 
-    Raises ValueError for recognised-but-unsupported formats.
-    Falls back to transparent auto-detection ('*') for unknown extensions.
+    Returns the mode string ('gz', 'bz2', 'xz') on a match, or '' if the
+    header does not match any known compressed format (plain tar or unknown).
     """
-    low = filename.lower()
-    for ext, comp in _COMPRESS_EXTS:
-        if low.endswith(ext):
-            return comp
-    for ext in _UNSUPPORTED_EXTS:
-        if low.endswith(ext):
-            raise ValueError(f"Compression format '{ext}' is not supported.")
-    return '*'
+    for magic, mode in _MAGIC_COMPRESS:
+        if header.startswith(magic):
+            return mode
+    return ''
 
 
 # ---------------------------------------------------------------------------
@@ -156,22 +145,32 @@ def command_restore(args, configs: dict) -> None:
 
     try:
         if tarball:
-            comp = _compression_mode(tarball)
-            tar_mode = f'r:{comp}' if comp != '*' else 'r:*'
+            # Detect compression from the first few bytes of the file.
+            with open(tarball, 'rb') as fh:
+                header = fh.read(6)
+            comp = _detect_compression(header)
+            # Use the detected mode; fall back to tarfile auto-detection when
+            # the header is not recognised (covers plain tar and exotic formats).
+            tar_mode = f'r:{comp}' if comp else 'r:*'
             open_kwargs = dict(name=tarball, mode=tar_mode)
         else:
-            # stdin — always streaming; caller must decompress.
-            open_kwargs = dict(fileobj=sys.stdin.buffer, mode='r|')
+            # Peek at the first bytes of stdin without consuming them.
+            # BufferedReader.peek() fills the internal buffer and returns up to
+            # n bytes without advancing the read position.
+            header = sys.stdin.buffer.peek(6)[:6]
+            comp = _detect_compression(header)
+            tar_mode = f'r|{comp}'   # 'r|gz', 'r|bz2', 'r|xz', or 'r|'
+            open_kwargs = dict(fileobj=sys.stdin.buffer, mode=tar_mode)
 
         with tarfile.open(**open_kwargs) as tf:
             # Seekable file: pre-collect members for an accurate total count.
-            # Streaming stdin: iterate on-the-fly; total is unknown (shown as counter).
+            # Streaming stdin: iterate on-the-fly; total is unknown (counter only).
             if tarball:
                 all_members = [m for m in tf.getmembers()
                                if not (m.isblk() or m.ischr() or m.isfifo())]
                 total = len(all_members)
             else:
-                all_members = tf          # lazy iterator
+                all_members = tf   # lazy iterator
                 total = 0
 
             with ThreadPoolExecutor() as executor:
@@ -190,7 +189,6 @@ def command_restore(args, configs: dict) -> None:
                     _remove_existing(dest, member)
 
                     if member.isdir():
-                        # Parent creation handled inside _make_dir via makedirs.
                         futures.append(executor.submit(_make_dir, dest, member.mode))
 
                     elif member.issym():
@@ -252,12 +250,6 @@ def command_restore(args, configs: dict) -> None:
             sys.stderr.flush()
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Failed to restore distribution: {exc}{C['RST']}")
         msg()
-        msg(f"{C['BRED']}The tarball may be corrupted or was not created by PRoot-Distro. "
-            f"Note that a tarball piped to stdin must be uncompressed.{C['RST']}")
-        msg()
-        sys.exit(1)
-    except ValueError as exc:
-        msg()
-        msg(f"{C['BRED']}Error: {exc}{C['RST']}")
+        msg(f"{C['BRED']}The tarball may be corrupted or was not created by PRoot-Distro.{C['RST']}")
         msg()
         sys.exit(1)

@@ -123,8 +123,8 @@ The wheel is built with `setuptools>=77` and targets Metadata-Version 2.4. Uploa
 | `commands/reset.py` | `command_reset()` |
 | `commands/login.py` | `command_login()` and its private helpers |
 | `commands/list.py` | `command_list()` |
-| `commands/backup.py` | `command_backup()`, `_compression_mode()`, `_iter_entries()`, `_prepare_entry()`, `_write_entry()` |
-| `commands/restore.py` | `command_restore()`, `_compression_mode()`, `_route()`, `_remove_existing()`, `_write_reg()`, `_make_dir()`, `_make_symlink()`, `_make_hardlink()` |
+| `commands/backup.py` | `command_backup()`, `_compression_mode()`, `_COMPRESSION_ARG_MAP`, `_iter_entries()`, `_prepare_entry()`, `_write_entry()` |
+| `commands/restore.py` | `command_restore()`, `_detect_compression()`, `_route()`, `_remove_existing()`, `_write_reg()`, `_make_dir()`, `_make_symlink()`, `_make_hardlink()` |
 | `commands/clear_cache.py` | `command_clear_cache()` |
 | `commands/copy.py` | `command_copy()`, `_resolve_copy_path()` |
 | `commands/help.py` | `command_help()`, `_HELP_COMMANDS` |
@@ -208,6 +208,8 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 
 `install` accepts `--name ALIAS` (stored as `args.custom_dist_name`) to install a distribution under a different alias.
 
+`backup` accepts `--compression TYPE` (choices: `gzip`, `bzip2`, `xz`, `none`; stored as `args.compression`) to force a specific compression algorithm, overriding extension-based detection. Applies to both file and stdout output.
+
 ### Colors
 
 `proot_distro/colors.py` defines ANSI escape sequence constants (`_RST`, `_BOLD`, `_ITALIC`, `_RED`, `_GREEN`, `_YELLOW`, `_BLUE`, `_CYAN`) composed into a `_COLORS` dict. No external tools are used. `C` is set to `_COLORS` when `sys.stderr.isatty()` and `PROOT_DISTRO_FORCE_NO_COLORS` is unset, otherwise `_EMPTY` (all-empty strings). Every color entry starts with `_RST` so color transitions implicitly reset attributes.
@@ -230,7 +232,8 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 
 `command_backup()` uses a pure-Python tar implementation (no `tar` subprocess).
 
-- **Compression** is inferred from the output filename extension via `_compression_mode()`: `.tar.gz`/`.tgz` → gzip, `.tar.bz2`/`.tbz2` → bzip2, `.tar.xz`/`.txz` → xz, `.tar` → uncompressed; recognised-but-unsupported formats (`.tar.zst`, `.tar.lz4`, etc.) raise a clear error; unknown extensions fall back to uncompressed. Writing to stdout always produces uncompressed output (`'w|'` streaming mode).
+- **Compression** is determined in this priority order: (1) `--compression TYPE` CLI argument (`gzip`, `bzip2`, `xz`, `none`) stored in `_COMPRESSION_ARG_MAP`; (2) output filename extension via `_compression_mode()` (`.tar.gz`/`.tgz` → gzip, `.tar.bz2`/`.tbz2` → bzip2, `.tar.xz`/`.txz` → xz, `.tar` → uncompressed; recognised-but-unsupported formats raise a clear error; unknown extensions fall back to uncompressed). `--compression` applies to both file and stdout output. Without `--compression`, stdout defaults to uncompressed.
+- **tar mode**: seekable file output uses `w:{comp}` (e.g. `w:gz`); streaming stdout uses `w|{comp}` (e.g. `w|gz`). Both handle `comp=''` correctly as uncompressed (`w:` / `w|`).
 - **Archive contents**: `proot-distro/{config_file}` followed by `installed-rootfs/{distro_name}/...`.
 - **Entry filtering**: block/character devices, FIFOs, and sockets are silently skipped. Symlinks are stored as symlinks (not followed). Symlinks to subdirectories are stored as single entries; `os.walk` is prevented from descending into them.
 - **Ownership**: uid/gid/uname/gname are zeroed for all entries. Extended attributes are not stored.
@@ -242,7 +245,7 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 
 `command_restore()` uses a pure-Python tar implementation (no `tar` subprocess), mirroring the backup approach.
 
-- **Compression** is inferred from the input filename extension via `_compression_mode()`: same extension table as backup (`.tar.gz`/`.tgz` → gzip, etc.); recognised-but-unsupported formats raise a clear error; unknown extensions use tarfile's transparent auto-detection (`r:*`). Reading from stdin is always uncompressed streaming (`r|`); the caller must decompress before piping.
+- **Compression** is detected from file header magic bytes via `_detect_compression()`: gzip (`\x1f\x8b`), bzip2 (`BZh`), xz (`\xfd7zXZ\x00`), or uncompressed (no match). For file input, the first 6 bytes are read before opening; detected mode opens as `r:{comp}`, unknown headers fall back to `r:*` (tarfile auto-detect). For stdin, `sys.stdin.buffer.peek(6)` is used (non-consuming on `BufferedReader`) and the stream is opened as `r|{comp}` — supporting `r|gz`, `r|bz2`, `r|xz`, or `r|`. Extension-based detection is not used.
 - **Entry routing**: each member's path is matched against `proot-distro/` (→ `configs_parent`) or `installed-rootfs/` (→ `rootfs_parent`); anything else is silently skipped.
 - **Conflict handling**: existing files and symlinks at the destination are removed before extraction; existing directories are merged (not replaced) when the incoming entry is also a directory, or removed with `shutil.rmtree` otherwise.
 - **Entry types**: regular files written with mode applied via `os.chmod`; symlinks created with `os.symlink`; hard links resolved within the same dest root via `os.link`; directories created with `os.makedirs` + `os.chmod`; block/character devices and FIFOs are silently skipped.

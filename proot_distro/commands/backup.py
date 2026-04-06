@@ -24,6 +24,14 @@ _COMPRESS_EXTS = (
 # Extensions that look like compression requests but are not supported.
 _UNSUPPORTED_EXTS = ('.tar.zst', '.tzst', '.tar.lz4', '.tar.lz', '.tar.lzma', '.tlzma')
 
+# Maps --compression argument values to tarfile compression identifiers.
+_COMPRESSION_ARG_MAP = {
+    'gzip':  'gz',
+    'bzip2': 'bz2',
+    'xz':    'xz',
+    'none':  '',
+}
+
 # Regular files up to this size are pre-read into memory by worker threads.
 # Larger files are streamed from disk in the main writer thread.
 _BUFFER_THRESHOLD = 4 << 20  # 4 MiB
@@ -150,6 +158,7 @@ def _write_entry(tf: tarfile.TarFile, prepared) -> None:
 def command_backup(args, configs: dict) -> None:
     distro_name = args.alias
     output_path = getattr(args, "output", None)
+    compression_arg = getattr(args, "compression", None)
 
     if distro_name not in configs:
         msg()
@@ -182,13 +191,16 @@ def command_backup(args, configs: dict) -> None:
             msg(f"{C['BRED']}Error: file '{C['YELLOW']}{output_path}{C['BRED']}' already exists. Please specify a different name.{C['RST']}")
             _HELP_COMMANDS["backup"]()
             sys.exit(1)
-        try:
-            compression = _compression_mode(output_path)
-        except ValueError as exc:
-            msg()
-            msg(f"{C['BRED']}Error: {exc}{C['RST']}")
-            msg()
-            sys.exit(1)
+        if compression_arg is not None:
+            compression = _COMPRESSION_ARG_MAP[compression_arg]
+        else:
+            try:
+                compression = _compression_mode(output_path)
+            except ValueError as exc:
+                msg()
+                msg(f"{C['BRED']}Error: {exc}{C['RST']}")
+                msg()
+                sys.exit(1)
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Tarball will be written to '{output_path}'.{C['RST']}")
     else:
         if sys.stdout.isatty():
@@ -196,7 +208,7 @@ def command_backup(args, configs: dict) -> None:
             msg(f"{C['BRED']}Error: tarball cannot be printed to console. Please use option '{C['YELLOW']}--output{C['BRED']}' to specify a file or pipe the output to another command.{C['RST']}")
             msg()
             sys.exit(1)
-        compression = ''
+        compression = _COMPRESSION_ARG_MAP[compression_arg] if compression_arg is not None else ''
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Tarball will be written to stdout.{C['RST']}")
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Backing up {C['YELLOW']}{cfg.name}{C['CYAN']}...{C['RST']}")
@@ -263,7 +275,7 @@ def command_backup(args, configs: dict) -> None:
         sys.stderr.flush()
 
     try:
-        tar_mode = (f'w:{compression}' if compression else 'w:') if output_path else 'w|'
+        tar_mode = f'w:{compression}' if output_path else f'w|{compression}'
         tar_target = output_path if output_path else sys.stdout.buffer
 
         with tarfile.open(tar_target if output_path else None,

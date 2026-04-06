@@ -83,6 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_backup = sub.add_parser("backup", aliases=["bak", "bkp"], add_help=False)
     p_backup.add_argument("alias", nargs="?", default=None)
     p_backup.add_argument("--output", metavar="FILE")
+    p_backup.add_argument("--compression", dest="compression",
+                          choices=["gzip", "bzip2", "xz", "none"], metavar="TYPE")
     p_backup.add_argument("-h", "--help", action="store_true")
 
     # restore
