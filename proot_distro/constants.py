@@ -1,7 +1,12 @@
 import os
+from importlib.metadata import version, PackageNotFoundError
 
-PROGRAM_VERSION = "5.0.0-alpha.2"
 PROGRAM_NAME = "proot-distro"
+
+try:
+    PROGRAM_VERSION = version("proot-distro")
+except PackageNotFoundError:
+    PROGRAM_VERSION = "rolling"
 
 os.umask(0o022)
 
