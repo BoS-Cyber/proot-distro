@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     # install
     p_install = sub.add_parser("install", aliases=["add", "i", "in", "ins"], add_help=False)
     p_install.add_argument("alias", nargs="?", default=None)
-    p_install.add_argument("--override-alias", dest="override_alias", metavar="ALIAS")
+    p_install.add_argument("--name", dest="override_alias", metavar="ALIAS")
     p_install.add_argument("-h", "--help", action="store_true")
 
     # remove
