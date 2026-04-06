@@ -207,16 +207,33 @@ def _extract_tar(archive_path: str, dest_dir: str,
 
 def _extract_zip(archive_path: str, rootfs_dir: str, strip: int, l2s_dir: str) -> None:  # noqa: ARG001
     """Extract a ZIP archive into rootfs_dir, handling symlinks and permissions."""
+    use_tty = sys.stderr.isatty()
+    done = 0
+
+    def _on_entry(total: int) -> None:
+        nonlocal done
+        done += 1
+        if not use_tty:
+            return
+        pfx = f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}"
+        pct = done * 100 // total if total else 100
+        bar = "#" * (pct // 5) + "-" * (20 - pct // 5)
+        sys.stderr.write(f"\r{pfx}[{bar}] {pct:3d}%  {done} / {total} files{C['RST']}")
+        sys.stderr.flush()
+
     with zipfile.ZipFile(archive_path, "r") as zf:
-        for info in zf.infolist():
+        entries = zf.infolist()
+        total = len(entries)
+
+        for info in entries:
             parts = [p for p in info.filename.split("/") if p]
             if strip:
                 if len(parts) <= strip:
+                    _on_entry(total)
                     continue
                 parts = parts[strip:]
-            if not parts:
-                continue
-            if parts[0] == "dev":
+            if not parts or parts[0] == "dev":
+                _on_entry(total)
                 continue
 
             name = "/".join(parts)
@@ -231,21 +248,26 @@ def _extract_zip(archive_path: str, rootfs_dir: str, strip: int, l2s_dir: str) -
                 if os.path.lexists(dest):
                     os.remove(dest)
                 os.symlink(target, dest)
-                continue
 
-            if info.filename.endswith("/") or stat.S_ISDIR(attr):
+            elif info.filename.endswith("/") or stat.S_ISDIR(attr):
                 os.makedirs(dest, exist_ok=True)
-                continue
 
-            parent = os.path.dirname(dest)
-            if parent:
-                os.makedirs(parent, exist_ok=True)
-            with zf.open(info) as src, open(dest, "wb") as fh:
-                shutil.copyfileobj(src, fh)
-            if attr:
-                mode = stat.S_IMODE(attr)
-                if mode:
-                    os.chmod(dest, mode)
+            else:
+                parent = os.path.dirname(dest)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                with zf.open(info) as src, open(dest, "wb") as fh:
+                    shutil.copyfileobj(src, fh)
+                if attr:
+                    mode = stat.S_IMODE(attr)
+                    if mode:
+                        os.chmod(dest, mode)
+
+            _on_entry(total)
+
+    if use_tty:
+        sys.stderr.write("\r\033[K")
+        sys.stderr.flush()
 
 
 def _validate_alias(alias: str) -> bool:
