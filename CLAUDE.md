@@ -110,14 +110,14 @@ The wheel is built with `setuptools>=77` and targets Metadata-Version 2.4. Uploa
 
 | Module | Contents |
 |---|---|
-| `constants.py` | `PROGRAM_VERSION` (read from installed package metadata via `importlib.metadata`; falls back to `"rolling"`), `PROGRAM_NAME` (`"proot-distro"`, hardcoded), all path/default constants, `_SAVED_LD_PRELOAD` |
+| `constants.py` | `PROGRAM_VERSION` (read from installed package metadata via `importlib.metadata`; falls back to `"rolling"`), `PROGRAM_NAME` (`"proot-distro"`, hardcoded), all path/default constants |
 | `colors.py` | ANSI escape constants, `C` (color dict), `msg()`, `show_version()` |
 | `config.py` | `ArchEntry`, `DistroConfig`, `load_config()`, `discover_configs()`, `_ensure_config()`, `_ensure_all_configs()`, `is_bundled_config()`, `config_file_for_alias()`, `_write_yaml()`, `expand_url()`; `_BUNDLED_CONFIGS_DIR` points to `proot_distro/configs/` |
 | `arch.py` | CPU arch detection, ELF-based installed arch detection, QEMU/emulator helpers |
 | `sysdata.py` | Fake `/proc`/`/sys` constants, `setup_fake_sysdata()`, `fake_proc_bindings()` |
 | `download.py` | `sha256_file()`, `download_file()` — both with TTY progress bars |
 | `rootfs.py` | Install helpers: `_write_environment()`, `_write_resolv_conf()`, `_write_hosts()`, `_register_android_ids()`, `_run_post_install()` |
-| `commands/install.py` | `command_install()`, `_validate_alias()`, `_detect_archive_type()`, `_extract_zip()`, `_install_termux_rootfs()` |
+| `commands/install.py` | `command_install()`, `_validate_alias()`, `_detect_archive_type()`, `_extract_zip()`, `_extract_tar()`, `_stripped_name()`, `_tar_write_reg()`, `_tar_make_dir()`, `_tar_make_symlink()`, `_install_termux_rootfs()` |
 | `commands/remove.py` | `command_remove()` |
 | `commands/rename.py` | `command_rename()` |
 | `commands/reset.py` | `command_reset()` |
@@ -178,8 +178,8 @@ The optional `type` field in a config YAML selects the distribution type; it def
 
 **`type: termux`** — used for the official Termux bootstrap. Differences from `normal`:
 
-- **Install** (`_install_termux_rootfs`): archive is extracted into `rootfs/data/data/com.termux/files/usr/` (not rootfs root); `SYMLINKS.txt` is processed (separator U+2190 `←`); PS1 is appended to `bash.bashrc`.
-- **Archive format**: Termux bootstrap ships as a ZIP (detected by `PK\x03\x04` magic); regular distros use tar. Both formats are supported for both types.
+- **Install** (`_install_termux_rootfs`): archive is extracted into `rootfs/data/data/com.termux/files/usr/` (not rootfs root) using `_extract_zip` or `_extract_tar`; `SYMLINKS.txt` is processed (separator U+2190 `←`); PS1 is appended to `bash.bashrc`.
+- **Archive format**: Termux bootstrap ships as a ZIP (detected by `PK\x03\x04` magic); regular distros use tar. Both formats are supported for both types. No `proot --link2symlink` or `.l2s` directory is involved; extraction is pure Python.
 - **Login**: no `--link2symlink`, no `--change-id`; working directory defaults to `/data/data/com.termux/files/home`; inner command is `/data/data/com.termux/files/usr/bin/login`; Android system bindings are always enabled; Termux `PREFIX` is not bound into the guest.
 
 ### Commands and aliases
@@ -260,6 +260,18 @@ On login, fake `/proc` and `/sys` entries are written to `$PREFIX/var/lib/proot-
 
 Per-command help text is in `_HELP_COMMANDS` dict (lambdas) in `proot_distro/commands/help.py`. Subcommand `--help`/`-h` is intercepted in `main()` before argparse parses positional arguments (avoids "required argument" errors on `login --help`).
 
+### Install extraction (`_extract_tar`)
+
+Tar-format rootfs archives are extracted by `_extract_tar()` in `commands/install.py` using `tarfile` (no subprocess). Compression is auto-detected by tarfile (`r:*`).
+
+- **Hard links** are copied as regular files via `shutil.copy2` rather than creating actual hard links, keeping the rootfs self-contained under proot. They are **deferred** to a post-drain phase so that `shutil.copy2` never races an in-progress write of the source file.
+- **Directories** always receive at least owner `rwx` (`mode | stat.S_IRWXU`) so proot can always traverse and write into them regardless of what the archive stores.
+- **Symlinks** stored as-is. Block/character devices, FIFOs, sockets silently skipped.
+- **Path stripping**: `_stripped_name(name, strip)` removes the first `strip` components from both entry names and hard-link target names.
+- **`exclude_dev=True`**: skips any entry whose top-level component is `dev` (used for normal-type installs).
+- **Multithreading**: reading from the tar stream is sequential in the main thread. Writes are parallelised via `ThreadPoolExecutor` using worker functions `_tar_write_reg`, `_tar_make_dir`, `_tar_make_symlink`. Files ≤ 4 MiB are buffered into `bytes` then dispatched to a worker; files > 4 MiB are streamed to disk in the main thread. After all members are read, futures are drained with `as_completed`, then deferred hard links are copied.
+- **Progress bar**: TTY-only, `[####----] XX%  N / Total files` format on stderr. Skipped entries and large files update immediately; dirs, symlinks, and small files update via `as_completed`; hard links update after the deferred copy. Every member accounts for exactly one `_on_entry` call. Cleared with `\r\033[K` on completion.
+
 ### Pure Python policy
 
 `proot_distro/` avoids spawning subprocesses for system queries. Specifically:
@@ -268,5 +280,6 @@ Per-command help text is in `_HELP_COMMANDS` dict (lambdas) in `proot_distro/com
 - ELF arch detection in `arch.py`: `struct.unpack` on raw bytes, no `file`
 - 32-bit support in `arch.py`: `ctypes` `personality()` syscall, no `lscpu`
 - Downloads: `urllib.request`, no `curl`
+- Rootfs extraction: `tarfile` module, no `tar` or `proot` subprocess
 - Backup archiving: `tarfile` module, no `tar` subprocess
 - Restore extraction: `tarfile` module, no `tar` subprocess

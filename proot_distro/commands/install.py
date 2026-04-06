@@ -2,9 +2,10 @@ import os
 import re
 import shutil
 import stat
-import subprocess
 import sys
+import tarfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import yaml
 
@@ -13,7 +14,6 @@ from proot_distro.constants import (
     DOWNLOAD_CACHE_DIR,
     INSTALLED_ROOTFS_DIR,
     PROGRAM_NAME,
-    _SAVED_LD_PRELOAD,
 )
 from proot_distro.colors import C, msg
 from proot_distro.config import load_config, _write_yaml, expand_url
@@ -31,6 +31,38 @@ from proot_distro.rootfs import (
 
 _ALIAS_RE = re.compile(r'^[a-z0-9][a-z0-9_.+\-]*$')
 
+# Files up to this size are pre-read into memory by the main thread and
+# written by a worker.  Larger files are streamed to disk in the main thread.
+_BUFFER_THRESHOLD = 4 << 20  # 4 MiB
+
+
+# ---------------------------------------------------------------------------
+# Worker functions for _extract_tar — called from thread-pool threads.
+# ---------------------------------------------------------------------------
+
+def _tar_write_reg(dest: str, data: bytes, mode: int) -> None:
+    with open(dest, 'wb') as fh:
+        fh.write(data)
+    try:
+        os.chmod(dest, stat.S_IMODE(mode))
+    except OSError:
+        pass
+
+
+def _tar_make_dir(dest: str, mode: int) -> None:
+    os.makedirs(dest, exist_ok=True)
+    try:
+        # Always guarantee owner rwx so proot can traverse and write.
+        os.chmod(dest, stat.S_IMODE(mode) | stat.S_IRWXU)
+    except OSError:
+        pass
+
+
+def _tar_make_symlink(dest: str, target: str) -> None:
+    if os.path.lexists(dest):
+        os.remove(dest)
+    os.symlink(target, dest)
+
 
 def _detect_archive_type(path: str) -> str:
     """Return 'zip' or 'tar' based on file magic bytes."""
@@ -42,6 +74,135 @@ def _detect_archive_type(path: str) -> str:
     except OSError:
         pass
     return "tar"
+
+
+def _stripped_name(name: str, strip: int):
+    """Remove the first *strip* path components from a tar entry name.
+
+    Returns the remaining path string, or None if there are not enough
+    components (i.e. the entry lives entirely within the stripped prefix).
+    """
+    parts = [p for p in name.replace('\\', '/').lstrip('/').split('/') if p]
+    if strip >= len(parts):
+        return None
+    return '/'.join(parts[strip:])
+
+
+def _extract_tar(archive_path: str, dest_dir: str,
+                 strip: int = 0, exclude_dev: bool = False) -> None:
+    """Extract a tar archive (any compression) into dest_dir.
+
+    Differences from a plain tar -x:
+    - Hard links are extracted as file copies rather than actual hard links,
+      keeping the rootfs self-contained and proot-friendly.
+    - All directories receive at least owner rwx (0o700) so proot can always
+      traverse and write into them, regardless of what the archive stores.
+    - Block/character devices, FIFOs and sockets are silently skipped.
+    - Symlinks are stored as-is (not followed).
+    - Filesystem writes are parallelised via a thread pool; tar reading is
+      always sequential in the main thread.
+    - A TTY progress bar is shown on stderr.
+    """
+    use_tty = sys.stderr.isatty()
+    done = 0
+
+    def _on_entry(total: int) -> None:
+        nonlocal done
+        done += 1
+        if not use_tty:
+            return
+        pfx = f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}"
+        pct = done * 100 // total if total else 100
+        bar = "#" * (pct // 5) + "-" * (20 - pct // 5)
+        sys.stderr.write(f"\r{pfx}[{bar}] {pct:3d}%  {done} / {total} files{C['RST']}")
+        sys.stderr.flush()
+
+    with tarfile.open(archive_path, 'r:*') as tf:
+        # Pre-collect members to obtain the total for an accurate progress bar.
+        members = [m for m in tf.getmembers()
+                   if not (m.isblk() or m.ischr() or m.isfifo())]
+        total = len(members)
+
+        with ThreadPoolExecutor() as executor:
+            futures = []
+            # Hard links are deferred until all regular file futures have
+            # completed so that shutil.copy2 never races an in-progress write.
+            deferred_hardlinks = []  # list of (dest, src_path)
+
+            for member in members:
+                name = _stripped_name(member.name, strip)
+                if not name or (exclude_dev and
+                                (name == 'dev' or name.startswith('dev/'))):
+                    # Skipped entry — count immediately and move on.
+                    _on_entry(total)
+                    continue
+
+                dest = os.path.join(dest_dir, name)
+
+                if member.isdir():
+                    futures.append(executor.submit(_tar_make_dir, dest, member.mode))
+
+                elif member.issym():
+                    parent = os.path.dirname(dest)
+                    if parent:
+                        os.makedirs(parent, exist_ok=True)
+                    futures.append(executor.submit(_tar_make_symlink, dest, member.linkname))
+
+                elif member.islnk():
+                    # Resolve link target and defer the copy.
+                    src_name = _stripped_name(member.linkname, strip)
+                    if src_name:
+                        parent = os.path.dirname(dest)
+                        if parent:
+                            os.makedirs(parent, exist_ok=True)
+                        deferred_hardlinks.append((dest, os.path.join(dest_dir, src_name)))
+                    else:
+                        # Unresolvable — count now so the total stays accurate.
+                        _on_entry(total)
+
+                elif member.isreg():
+                    fobj = tf.extractfile(member)
+                    if fobj is None:
+                        _on_entry(total)
+                        continue
+                    parent = os.path.dirname(dest)
+                    if parent:
+                        os.makedirs(parent, exist_ok=True)
+                    if member.size <= _BUFFER_THRESHOLD:
+                        # Read into memory; let a worker write it.
+                        data = fobj.read()
+                        fobj.close()
+                        futures.append(executor.submit(_tar_write_reg, dest, data, member.mode))
+                    else:
+                        # Large file: stream to disk in the main thread to
+                        # avoid buffering it entirely in memory.
+                        try:
+                            with open(dest, 'wb') as out:
+                                shutil.copyfileobj(fobj, out)
+                            try:
+                                os.chmod(dest, stat.S_IMODE(member.mode))
+                            except OSError:
+                                pass
+                        finally:
+                            fobj.close()
+                        _on_entry(total)
+                else:
+                    _on_entry(total)
+
+            # Drain all queued write tasks; update progress as each finishes.
+            for fut in as_completed(futures):
+                fut.result()
+                _on_entry(total)
+
+            # All regular files are now fully written — safe to copy hard links.
+            for dest, src_path in deferred_hardlinks:
+                if os.path.isfile(src_path):
+                    shutil.copy2(src_path, dest)
+                _on_entry(total)
+
+    if use_tty:
+        sys.stderr.write("\r\033[K")
+        sys.stderr.flush()
 
 
 def _extract_zip(archive_path: str, rootfs_dir: str, strip: int, l2s_dir: str) -> None:  # noqa: ARG001
@@ -101,22 +262,7 @@ def _install_termux_rootfs(archive_path: str, rootfs_dir: str, strip: int) -> No
     if _detect_archive_type(archive_path) == "zip":
         _extract_zip(archive_path, termux_usr, strip, termux_usr)
     else:
-        tar_cmd = [
-            "tar", "-C", termux_usr,
-            "--warning=no-unknown-keyword",
-            "--delay-directory-restore",
-            "--preserve-permissions",
-        ]
-        if strip:
-            tar_cmd.append(f"--strip={strip}")
-        tar_cmd += ["-xf", archive_path]
-        env = os.environ.copy()
-        env.pop("LD_PRELOAD", None)
-        proc = subprocess.run(tar_cmd, env=env, capture_output=True, text=True)
-        for line in proc.stderr.splitlines():
-            msg(line)
-        if _SAVED_LD_PRELOAD:
-            os.environ["LD_PRELOAD"] = _SAVED_LD_PRELOAD
+        _extract_tar(archive_path, termux_usr, strip, exclude_dev=False)
 
     symlinks_file = os.path.join(termux_usr, "SYMLINKS.txt")
     if os.path.isfile(symlinks_file):
@@ -211,8 +357,6 @@ def command_install(args, configs: dict) -> None:
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Installing {C['YELLOW']}{cfg.name}{C['CYAN']}...{C['RST']}")
 
     os.makedirs(rootfs_dir, exist_ok=True)
-    l2s_dir = os.path.join(rootfs_dir, ".l2s")
-    os.makedirs(l2s_dir, exist_ok=True)
 
     def _cleanup():
         try:
@@ -255,30 +399,9 @@ def command_install(args, configs: dict) -> None:
             _install_termux_rootfs(archive_path, rootfs_dir, cfg.tarball_strip)
         else:
             if _detect_archive_type(archive_path) == "zip":
-                _extract_zip(archive_path, rootfs_dir, cfg.tarball_strip, l2s_dir)
+                _extract_zip(archive_path, rootfs_dir, cfg.tarball_strip, rootfs_dir)
             else:
-                tar_cmd = [
-                    "proot", "--link2symlink",
-                    "tar", "-C", rootfs_dir,
-                    "--warning=no-unknown-keyword",
-                    "--delay-directory-restore",
-                    "--preserve-permissions",
-                ]
-                if cfg.tarball_strip:
-                    tar_cmd.append(f"--strip={cfg.tarball_strip}")
-                tar_cmd += ["-xf", archive_path, "--exclude=dev"]
-
-                env = os.environ.copy()
-                env.pop("LD_PRELOAD", None)
-                env["PROOT_L2S_DIR"] = l2s_dir
-
-                proc = subprocess.run(tar_cmd, env=env, capture_output=True, text=True)
-                # Suppress noisy linkerconfig warnings.
-                for line in proc.stderr.splitlines():
-                    if "/linkerconfig/" not in line:
-                        msg(line)
-                if _SAVED_LD_PRELOAD:
-                    os.environ["LD_PRELOAD"] = _SAVED_LD_PRELOAD
+                _extract_tar(archive_path, rootfs_dir, cfg.tarball_strip, exclude_dev=True)
 
             if not os.path.isdir(os.path.join(rootfs_dir, "etc")):
                 msg()
