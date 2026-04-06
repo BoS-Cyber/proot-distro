@@ -90,9 +90,9 @@ pip install .                   # from local source
 pip install -e .                # editable install for development
 ```
 
-The package requires Python ≥ 3.9 and PyYAML (declared in `pyproject.toml`). The `proot-distro` console script entry point resolves to `proot_distro.cli:main`.
+The package requires Python ≥ 3.9 and PyYAML (declared in `pyproject.toml`). The `proot-distro` console script entry point resolves to `proot_distro.cli:main`. `pyproject.toml` is the single source of truth for the version string; `PROGRAM_VERSION` in `constants.py` reads it at runtime via `importlib.metadata.version("proot-distro")`.
 
-The wheel is built with `setuptools` and targets Metadata-Version 2.4. Uploading to PyPI requires twine ≥ 6.2.0 (`pip install "twine>=6.2.0"`).
+The wheel is built with `setuptools>=77` and targets Metadata-Version 2.4. Uploading to PyPI requires twine ≥ 6.2.0 (`pip install "twine>=6.2.0"`).
 
 ### Running directly (without pip)
 
@@ -110,9 +110,9 @@ The wheel is built with `setuptools` and targets Metadata-Version 2.4. Uploading
 
 | Module | Contents |
 |---|---|
-| `constants.py` | `PROGRAM_VERSION` (`5.0.0-alpha.1`), `PROGRAM_NAME` (`"proot-distro"`, hardcoded), all path/default constants, `_SAVED_LD_PRELOAD` |
+| `constants.py` | `PROGRAM_VERSION` (read from installed package metadata via `importlib.metadata`; falls back to `"rolling"`), `PROGRAM_NAME` (`"proot-distro"`, hardcoded), all path/default constants, `_SAVED_LD_PRELOAD` |
 | `colors.py` | ANSI escape constants, `C` (color dict), `msg()`, `show_version()` |
-| `config.py` | `ArchEntry`, `DistroConfig`, `load_config()`, `discover_configs()`, `_ensure_config()`, `_ensure_all_configs()`, `_write_yaml()`, `expand_url()`; `_BUNDLED_CONFIGS_DIR` points to `proot_distro/configs/` |
+| `config.py` | `ArchEntry`, `DistroConfig`, `load_config()`, `discover_configs()`, `_ensure_config()`, `_ensure_all_configs()`, `is_bundled_config()`, `config_file_for_alias()`, `_write_yaml()`, `expand_url()`; `_BUNDLED_CONFIGS_DIR` points to `proot_distro/configs/` |
 | `arch.py` | CPU arch detection, ELF-based installed arch detection, QEMU/emulator helpers |
 | `sysdata.py` | Fake `/proc`/`/sys` constants, `setup_fake_sysdata()`, `fake_proc_bindings()` |
 | `download.py` | `sha256_file()`, `download_file()` — both with TTY progress bars |
@@ -164,12 +164,13 @@ URL templates support `${version}`, `${version:offset:length}`, and `${architect
 
 ### Config discovery and on-demand population
 
-`DISTRO_CONFIGS_DIR` (`$PREFIX/etc/proot-distro/`) is the **sole** runtime source for distribution configs. Bundled configs in `proot_distro/configs/` are never read directly at runtime; instead they are copied into `DISTRO_CONFIGS_DIR` on demand:
+`DISTRO_CONFIGS_DIR` (`$PREFIX/etc/proot-distro/`) is the **sole** runtime source for distribution configs. Only `*.yaml` files are recognised; no override mechanism exists. Bundled configs in `proot_distro/configs/` are never read directly at runtime; instead they are copied into `DISTRO_CONFIGS_DIR` on demand:
 
 - `_ensure_config(alias)` — copies `proot_distro/configs/{alias}.yaml` to `DISTRO_CONFIGS_DIR` if absent. Called by `cli.py` before `discover_configs()` for any command that takes a distro alias.
 - `_ensure_all_configs()` — copies every bundled config that is not yet present. Called before `list` and `help` (which need all configs).
+- `is_bundled_config(alias)` — returns `True` if `proot_distro/configs/{alias}.yaml` exists. Used by `remove` and `rename` to decide config file handling.
 
-Within `DISTRO_CONFIGS_DIR`, `*.override.yaml` files take priority over `*.yaml` files (same alias). Override files are created by `--override-alias` installs and removed by `remove`.
+`install --name ALIAS` creates `ALIAS.yaml` in `DISTRO_CONFIGS_DIR` as a plain copy of the source distribution's config (no name mangling). On failure during install, the created config file is removed. `remove` deletes `alias.yaml` only for non-bundled distributions (bundled configs remain for future installs). `rename` copies `orig.yaml` → `new.yaml` for bundled originals (preserving the bundled file), and moves (copy + delete) for non-bundled ones.
 
 ### Distribution type: `normal` vs `termux`
 
@@ -197,9 +198,15 @@ The optional `type` field in a config YAML selects the distribution type; it def
 | `copy` | `cp` |
 | `help` | `h`, `he`, `hel` |
 
+### proot availability check
+
+`main()` calls `shutil.which("proot")` early. If proot is absent and stdin is a TTY, the user is prompted `Would you like to install it now? [y/N]`; answering `y`/`yes` runs `pkg install -y -q proot` via `subprocess.run`. On a non-TTY stdin the install hint is printed and the process exits. A `FileNotFoundError` from `pkg` (i.e. not running on Termux) is caught and reported.
+
 ### Argument validation
 
 All required positional arguments are declared `nargs='?'` in argparse so that missing arguments are caught manually rather than by argparse. `_REQUIRED_ARGS` in `cli.py` maps each canonical command to a list of `(arg_name, error_message)` pairs checked in order before dispatch. On failure: blank line, error message, then the command's help text (via `_HELP_COMMANDS`). `restore` handles its own missing-input error inside `command_restore()` (depends on stdin TTY state).
+
+`install` accepts `--name ALIAS` (stored as `args.custom_dist_name`) to install a distribution under a different alias.
 
 ### Colors
 

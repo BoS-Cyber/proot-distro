@@ -106,30 +106,20 @@ def discover_configs() -> dict:
 
     Bundled configs are not read directly; they must be populated into
     DISTRO_CONFIGS_DIR first via _ensure_config() or _ensure_all_configs().
-    Within DISTRO_CONFIGS_DIR, *.override.yaml takes priority over *.yaml.
     """
     configs: dict = {}
     if not os.path.isdir(DISTRO_CONFIGS_DIR):
         return configs
 
-    base: dict = {}
-    override: dict = {}
-
-    for fname in os.listdir(DISTRO_CONFIGS_DIR):
+    for fname in sorted(os.listdir(DISTRO_CONFIGS_DIR)):
+        if not fname.endswith(".yaml"):
+            continue
         full = os.path.join(DISTRO_CONFIGS_DIR, fname)
         if not os.path.isfile(full):
             continue
-        if fname.endswith(".override.yaml"):
-            alias = fname[: -len(".override.yaml")]
-            override[alias] = full
-        elif fname.endswith(".yaml"):
-            alias = fname[: -len(".yaml")]
-            base[alias] = full
-
-    for alias in sorted(set(base) | set(override)):
-        path = override.get(alias) or base.get(alias, "")
+        alias = fname[: -len(".yaml")]
         try:
-            configs[alias] = load_config(path, alias)
+            configs[alias] = load_config(full, alias)
         except Exception as exc:
             msg(f"{C['BRED']}Warning: failed to load config for '{alias}': {exc}{C['RST']}")
     return configs
@@ -153,20 +143,22 @@ def _ensure_all_configs() -> None:
         return
     os.makedirs(DISTRO_CONFIGS_DIR, exist_ok=True)
     for fname in os.listdir(_BUNDLED_CONFIGS_DIR):
-        if not fname.endswith(".yaml") or fname.endswith(".override.yaml"):
+        if not fname.endswith(".yaml"):
             continue
         dest = os.path.join(DISTRO_CONFIGS_DIR, fname)
         if not os.path.isfile(dest):
             shutil.copy2(os.path.join(_BUNDLED_CONFIGS_DIR, fname), dest)
 
 
+def is_bundled_config(alias: str) -> bool:
+    """Return True if *alias* has a config shipped with the package."""
+    return os.path.isfile(os.path.join(_BUNDLED_CONFIGS_DIR, alias + ".yaml"))
+
+
 def config_file_for_alias(alias: str) -> str:
-    """Return the active config file path for *alias*, or empty string."""
-    for ext in (".override.yaml", ".yaml"):
-        p = os.path.join(DISTRO_CONFIGS_DIR, alias + ext)
-        if os.path.isfile(p):
-            return p
-    return ""
+    """Return the config file path for *alias*, or empty string."""
+    p = os.path.join(DISTRO_CONFIGS_DIR, alias + ".yaml")
+    return p if os.path.isfile(p) else ""
 
 
 def _write_yaml(path: str, data: dict) -> None:

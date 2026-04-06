@@ -166,21 +166,20 @@ def command_install(args, configs: dict) -> None:
                 f"Must start with alphanumeric and contain only [a-z0-9_.+-].{C['RST']}")
             msg()
             sys.exit(1)
-        if os.path.exists(os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".yaml")) \
-                or os.path.exists(os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".override.yaml")):
+        if custom_dist_name in configs \
+                or os.path.exists(os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".yaml")) \
+                or os.path.isdir(os.path.join(INSTALLED_ROOTFS_DIR, custom_dist_name)):
             msg()
             msg(f"{C['BRED']}Error: distribution with alias '{C['YELLOW']}{custom_dist_name}{C['BRED']}' already exists.{C['RST']}")
             msg()
             sys.exit(1)
-        # Create override config with the new alias appended to name.
-        override_path = os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".override.yaml")
-        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Creating override config '{override_path}'...{C['RST']}")
+        custom_config_path = os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".yaml")
+        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Creating config '{custom_config_path}'...{C['RST']}")
         with open(cfg.config_path) as fh:
             orig_data = yaml.safe_load(fh)
-        orig_data["name"] = f"{cfg.name} - {custom_dist_name}"
-        _write_yaml(override_path, orig_data)
+        _write_yaml(custom_config_path, orig_data)
         install_name = custom_dist_name
-        cfg = load_config(override_path, custom_dist_name)
+        cfg = load_config(custom_config_path, custom_dist_name)
 
     rootfs_dir = os.path.join(INSTALLED_ROOTFS_DIR, install_name)
     if os.path.isdir(rootfs_dir):
@@ -221,9 +220,8 @@ def command_install(args, configs: dict) -> None:
         except OSError:
             pass
         if custom_dist_name:
-            override_path = os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".override.yaml")
             try:
-                os.remove(override_path)
+                os.remove(os.path.join(DISTRO_CONFIGS_DIR, custom_dist_name + ".yaml"))
             except OSError:
                 pass
 

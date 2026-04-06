@@ -1,13 +1,10 @@
 import os
-import re
 import shutil
 import sys
 
-import yaml
-
 from proot_distro.constants import DISTRO_CONFIGS_DIR, INSTALLED_ROOTFS_DIR
 from proot_distro.colors import C, msg
-from proot_distro.config import _write_yaml
+from proot_distro.config import is_bundled_config
 from proot_distro.commands.install import _validate_alias
 
 
@@ -56,26 +53,15 @@ def command_rename(args, configs: dict) -> None:
         sys.exit(1)
 
     orig_cfg = configs[orig]
-    new_override = os.path.join(DISTRO_CONFIGS_DIR, new + ".override.yaml")
+    new_cfg_path = os.path.join(DISTRO_CONFIGS_DIR, new + ".yaml")
 
-    if orig_cfg.config_path.endswith(".override.yaml"):
-        # Rename the override file directly.
-        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Renaming '{orig_cfg.config_path}' to '{new_override}'...{C['RST']}")
-        shutil.copy2(orig_cfg.config_path, new_override)
-        # Update name field in the new file.
-        with open(new_override) as fh:
-            data = yaml.safe_load(fh)
-        old_name = data.get("name", orig)
-        data["name"] = re.sub(rf" - {re.escape(orig)}$", f" - {new}", old_name)
-        _write_yaml(new_override, data)
-        os.remove(orig_cfg.config_path)
+    if is_bundled_config(orig):
+        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Copying '{orig_cfg.config_path}' to '{new_cfg_path}'...{C['RST']}")
+        shutil.copy2(orig_cfg.config_path, new_cfg_path)
     else:
-        # Package-managed .yaml — create a new override copy.
-        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Creating override config '{new_override}'...{C['RST']}")
-        with open(orig_cfg.config_path) as fh:
-            data = yaml.safe_load(fh)
-        data["name"] = f"{orig_cfg.name} - {new}"
-        _write_yaml(new_override, data)
+        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Renaming '{orig_cfg.config_path}' to '{new_cfg_path}'...{C['RST']}")
+        shutil.copy2(orig_cfg.config_path, new_cfg_path)
+        os.remove(orig_cfg.config_path)
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Renaming '{orig_rootfs}' to '{new_rootfs}'...{C['RST']}")
     os.rename(orig_rootfs, new_rootfs)

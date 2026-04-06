@@ -5,6 +5,7 @@ import sys
 
 from proot_distro.constants import DISTRO_CONFIGS_DIR, INSTALLED_ROOTFS_DIR, PROGRAM_NAME
 from proot_distro.colors import C, msg
+from proot_distro.config import is_bundled_config
 
 
 def command_remove(args, configs: dict) -> None:
@@ -26,11 +27,11 @@ def command_remove(args, configs: dict) -> None:
         msg()
         sys.exit(1)
 
-    if not reset_mode:
-        override_cfg = os.path.join(DISTRO_CONFIGS_DIR, distro_name + ".override.yaml")
-        if os.path.isfile(override_cfg):
-            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Deleting file '{override_cfg}'...{C['RST']}")
-            os.remove(override_cfg)
+    if not reset_mode and not is_bundled_config(distro_name):
+        cfg_file = os.path.join(DISTRO_CONFIGS_DIR, distro_name + ".yaml")
+        if os.path.isfile(cfg_file):
+            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Deleting file '{cfg_file}'...{C['RST']}")
+            os.remove(cfg_file)
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Wiping the rootfs of {C['YELLOW']}{configs[distro_name].name}{C['CYAN']}...{C['RST']}")
     # Restore permissions to ensure removal succeeds.
