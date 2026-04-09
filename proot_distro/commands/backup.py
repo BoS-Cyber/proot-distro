@@ -1,9 +1,7 @@
-import io
 import os
 import stat
 import sys
 import tarfile
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from proot_distro.constants import INSTALLED_ROOTFS_DIR, DISTRO_CONFIGS_DIR, PROGRAM_NAME
 from proot_distro.colors import C, msg
@@ -31,10 +29,6 @@ _COMPRESSION_ARG_MAP = {
     'xz':    'xz',
     'none':  '',
 }
-
-# Regular files up to this size are pre-read into memory by worker threads.
-# Larger files are streamed from disk in the main writer thread.
-_BUFFER_THRESHOLD = 4 << 20  # 4 MiB
 
 
 def _compression_mode(filename: str) -> str:
@@ -80,79 +74,36 @@ def _iter_entries(root: str, arcroot: str):
             yield (os.path.join(dirpath, fname), os.path.join(arc_dir, fname))
 
 
-def _prepare_entry(src: str, arcname: str):
-    """Read a filesystem entry for archiving.  Thread-safe.
+def _add_path(tf: tarfile.TarFile, src: str, arcname: str) -> None:
+    """Add *src* to *tf* as *arcname*, stripping ownership info.
 
-    Returns *(TarInfo, data, stream_src)* where:
-
-    * *data* is ``bytes`` for small regular files (read into memory),
-    * *stream_src* is the source path for large regular files (written
-      sequentially in the main thread to avoid buffering),
-    * both are ``None`` for directories and symlinks.
-
-    Returns ``None`` if the entry should be skipped (special files, errors).
+    Block/character devices, FIFOs, and sockets are silently skipped.
+    Symlinks are stored as symlinks (not followed). Regular files and
+    directories are stored with their permissions intact.
     """
     try:
         st = os.lstat(src)
     except OSError:
-        return None
+        return
     m = st.st_mode
     if stat.S_ISBLK(m) or stat.S_ISCHR(m) or stat.S_ISFIFO(m) or stat.S_ISSOCK(m):
-        return None
-
-    info = tarfile.TarInfo(name=arcname)
-    info.mode = stat.S_IMODE(m)
-    info.mtime = st.st_mtime
+        return
+    try:
+        info = tf.gettarinfo(src, arcname=arcname)
+    except OSError:
+        return
     info.uid = 0
     info.gid = 0
     info.uname = ''
     info.gname = ''
-
     if stat.S_ISREG(m):
-        info.type = tarfile.REGTYPE
-        if st.st_size <= _BUFFER_THRESHOLD:
-            try:
-                with open(src, 'rb') as fh:
-                    data = fh.read()
-            except OSError:
-                return None
-            info.size = len(data)
-            return (info, data, None)
-        else:
-            info.size = st.st_size
-            return (info, None, src)   # stream in main thread
-    elif stat.S_ISLNK(m):
-        info.type = tarfile.SYMTYPE
         try:
-            info.linkname = os.readlink(src)
-        except OSError:
-            return None
-        info.size = 0
-        return (info, None, None)
-    elif stat.S_ISDIR(m):
-        info.type = tarfile.DIRTYPE
-        if not info.name.endswith('/'):
-            info.name += '/'
-        info.size = 0
-        return (info, None, None)
-    return None
-
-
-def _write_entry(tf: tarfile.TarFile, prepared) -> None:
-    """Write a prepared entry returned by *_prepare_entry* into *tf*."""
-    if prepared is None:
-        return
-    info, data, stream_src = prepared
-    if data is not None:
-        tf.addfile(info, io.BytesIO(data))
-    elif stream_src is not None:
-        try:
-            with open(stream_src, 'rb') as fh:
+            with open(src, 'rb') as fh:
                 tf.addfile(info, fh)
         except OSError:
             pass
     else:
-        tf.addfile(info)   # directory or symlink
+        tf.addfile(info)  # directories and symlinks carry no data stream
 
 
 def command_backup(args, configs: dict) -> None:
@@ -233,13 +184,8 @@ def command_backup(args, configs: dict) -> None:
             except OSError:
                 pass
 
-    with ThreadPoolExecutor() as pool:
-        futures = [
-            pool.submit(_fix_dir, dirpath, files)
-            for dirpath, _dirs, files in os.walk(rootfs_dir)
-        ]
-        for fut in as_completed(futures):
-            fut.result()
+    for dirpath, _dirs, files in os.walk(rootfs_dir):
+        _fix_dir(dirpath, files)
 
     if not os.path.isfile(config_file):
         msg()
@@ -255,8 +201,6 @@ def command_backup(args, configs: dict) -> None:
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Archiving the rootfs and plug-in...{C['RST']}")
 
-    # Collect all rootfs entries up front: gives us the total for the progress
-    # bar and lets us submit parallel reads before writing begins.
     rootfs_entries = list(_iter_entries(rootfs_dir, rootfs_rel))
     total_entries  = 1 + len(rootfs_entries)   # +1 for the config file
     done = 0
@@ -281,19 +225,12 @@ def command_backup(args, configs: dict) -> None:
         with tarfile.open(tar_target if output_path else None,
                           fileobj=None if output_path else tar_target,
                           mode=tar_mode) as tf:
-            # Config file — prepared and written in the main thread (single file).
-            _write_entry(tf, _prepare_entry(config_file, config_rel))
+            _add_path(tf, config_file, config_rel)
             _on_entry()
 
-            # Rootfs — reads are parallelised; writes happen in submission order.
-            with ThreadPoolExecutor() as executor:
-                futures = [
-                    executor.submit(_prepare_entry, src, arc)
-                    for src, arc in rootfs_entries
-                ]
-                for fut in futures:          # iterate in submission order
-                    _write_entry(tf, fut.result())
-                    _on_entry()
+            for src, arc in rootfs_entries:
+                _add_path(tf, src, arc)
+                _on_entry()
 
         if use_tty:
             sys.stderr.write("\r\033[K")

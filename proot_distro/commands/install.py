@@ -5,7 +5,6 @@ import stat
 import sys
 import tarfile
 import zipfile
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import yaml
 
@@ -30,25 +29,6 @@ from proot_distro.rootfs import (
 )
 
 _ALIAS_RE = re.compile(r'^[a-z0-9][a-z0-9_.+\-]*$')
-
-# Files up to this size are pre-read into memory by the main thread and
-# written by a worker.  Larger files are streamed to disk in the main thread.
-_BUFFER_THRESHOLD = 4 << 20  # 4 MiB
-
-
-# ---------------------------------------------------------------------------
-# Worker functions — called from thread-pool threads.
-# ---------------------------------------------------------------------------
-
-def _write_reg(dest: str, data: bytes, mode: int) -> None:
-    with open(dest, 'wb') as fh:
-        fh.write(data)
-    m = stat.S_IMODE(mode)
-    if m:
-        try:
-            os.chmod(dest, m)
-        except OSError:
-            pass
 
 
 def _make_dir(dest: str, mode: int) -> None:
@@ -101,8 +81,6 @@ def _extract_tar(archive_path: str, dest_dir: str,
       traverse and write into them, regardless of what the archive stores.
     - Block/character devices, FIFOs and sockets are silently skipped.
     - Symlinks are stored as-is (not followed).
-    - Filesystem writes are parallelised via a thread pool; tar reading is
-      always sequential in the main thread.
     - A TTY progress bar is shown on stderr.
     """
     use_tty = sys.stderr.isatty()
@@ -125,82 +103,71 @@ def _extract_tar(archive_path: str, dest_dir: str,
                    if not (m.isblk() or m.ischr() or m.isfifo())]
         total = len(members)
 
-        with ThreadPoolExecutor() as executor:
-            futures = []
-            # Hard links are deferred until all regular file futures have
-            # completed so that shutil.copy2 never races an in-progress write.
-            deferred_hardlinks = []  # list of (dest, src_path)
+        # Hard links are deferred until all regular files have been written so
+        # that shutil.copy2 always finds the source file already on disk.
+        deferred_hardlinks = []  # list of (dest, src_path)
 
-            for member in members:
-                name = _stripped_name(member.name, strip)
-                if not name or (exclude_dev and
-                                (name == 'dev' or name.startswith('dev/'))):
-                    # Skipped entry — count immediately and move on.
+        for member in members:
+            name = _stripped_name(member.name, strip)
+            if not name or (exclude_dev and
+                            (name == 'dev' or name.startswith('dev/'))):
+                _on_entry(total)
+                continue
+
+            dest = os.path.join(dest_dir, name)
+
+            if member.isdir():
+                _make_dir(dest, member.mode)
+
+            elif member.issym():
+                parent = os.path.dirname(dest)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                _make_symlink(dest, member.linkname)
+
+            elif member.islnk():
+                src_name = _stripped_name(member.linkname, strip)
+                if src_name:
+                    parent = os.path.dirname(dest)
+                    if parent:
+                        os.makedirs(parent, exist_ok=True)
+                    deferred_hardlinks.append((dest, os.path.join(dest_dir, src_name)))
+                    # _on_entry is called in the deferred phase below.
+                    continue
+                else:
+                    # Unresolvable — count it now so the total stays accurate.
                     _on_entry(total)
                     continue
 
-                dest = os.path.join(dest_dir, name)
-
-                if member.isdir():
-                    futures.append(executor.submit(_make_dir, dest, member.mode))
-
-                elif member.issym():
-                    parent = os.path.dirname(dest)
-                    if parent:
-                        os.makedirs(parent, exist_ok=True)
-                    futures.append(executor.submit(_make_symlink, dest, member.linkname))
-
-                elif member.islnk():
-                    # Resolve link target and defer the copy.
-                    src_name = _stripped_name(member.linkname, strip)
-                    if src_name:
-                        parent = os.path.dirname(dest)
-                        if parent:
-                            os.makedirs(parent, exist_ok=True)
-                        deferred_hardlinks.append((dest, os.path.join(dest_dir, src_name)))
-                    else:
-                        # Unresolvable — count now so the total stays accurate.
-                        _on_entry(total)
-
-                elif member.isreg():
-                    fobj = tf.extractfile(member)
-                    if fobj is None:
-                        _on_entry(total)
-                        continue
-                    parent = os.path.dirname(dest)
-                    if parent:
-                        os.makedirs(parent, exist_ok=True)
-                    if member.size <= _BUFFER_THRESHOLD:
-                        # Read into memory; let a worker write it.
-                        data = fobj.read()
-                        fobj.close()
-                        futures.append(executor.submit(_write_reg, dest, data, member.mode))
-                    else:
-                        # Large file: stream to disk in the main thread to
-                        # avoid buffering it entirely in memory.
-                        try:
-                            with open(dest, 'wb') as out:
-                                shutil.copyfileobj(fobj, out)
-                            try:
-                                os.chmod(dest, stat.S_IMODE(member.mode))
-                            except OSError:
-                                pass
-                        finally:
-                            fobj.close()
-                        _on_entry(total)
-                else:
+            elif member.isreg():
+                fobj = tf.extractfile(member)
+                if fobj is None:
                     _on_entry(total)
+                    continue
+                parent = os.path.dirname(dest)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                try:
+                    with open(dest, 'wb') as out:
+                        shutil.copyfileobj(fobj, out)
+                    try:
+                        os.chmod(dest, stat.S_IMODE(member.mode))
+                    except OSError:
+                        pass
+                finally:
+                    fobj.close()
 
-            # Drain all queued write tasks; update progress as each finishes.
-            for fut in as_completed(futures):
-                fut.result()
+            else:
                 _on_entry(total)
+                continue
 
-            # All regular files are now fully written — safe to copy hard links.
-            for dest, src_path in deferred_hardlinks:
-                if os.path.isfile(src_path):
-                    shutil.copy2(src_path, dest)
-                _on_entry(total)
+            _on_entry(total)
+
+        # All regular files are now fully written — safe to copy hard links.
+        for dest, src_path in deferred_hardlinks:
+            if os.path.isfile(src_path):
+                shutil.copy2(src_path, dest)
+            _on_entry(total)
 
     if use_tty:
         sys.stderr.write("\r\033[K")
@@ -227,65 +194,45 @@ def _extract_zip(archive_path: str, rootfs_dir: str, strip: int, l2s_dir: str) -
         entries = zf.infolist()
         total = len(entries)
 
-        with ThreadPoolExecutor() as executor:
-            futures = []
-
-            for info in entries:
-                parts = [p for p in info.filename.split("/") if p]
-                if strip:
-                    if len(parts) <= strip:
-                        _on_entry(total)
-                        continue
-                    parts = parts[strip:]
-                if not parts or parts[0] == "dev":
+        for info in entries:
+            parts = [p for p in info.filename.split("/") if p]
+            if strip:
+                if len(parts) <= strip:
                     _on_entry(total)
                     continue
-
-                name = "/".join(parts)
-                dest = os.path.join(rootfs_dir, name)
-                attr = info.external_attr >> 16
-
-                if stat.S_ISLNK(attr):
-                    # Read symlink target in the main thread (ZipFile not thread-safe).
-                    target = zf.read(info.filename).decode("utf-8", errors="replace")
-                    parent = os.path.dirname(dest)
-                    if parent:
-                        os.makedirs(parent, exist_ok=True)
-                    futures.append(executor.submit(_make_symlink, dest, target))
-
-                elif info.filename.endswith("/") or stat.S_ISDIR(attr):
-                    futures.append(executor.submit(_make_dir, dest, attr))
-
-                else:
-                    parent = os.path.dirname(dest)
-                    if parent:
-                        os.makedirs(parent, exist_ok=True)
-                    if info.file_size <= _BUFFER_THRESHOLD:
-                        # Buffer small files in the main thread; write via worker.
-                        data = zf.read(info.filename)
-                        futures.append(executor.submit(_write_reg, dest, data, attr))
-                    else:
-                        # Stream large files to disk in the main thread.
-                        with zf.open(info) as src, open(dest, "wb") as fh:
-                            shutil.copyfileobj(src, fh)
-                        m = stat.S_IMODE(attr)
-                        if m:
-                            try:
-                                os.chmod(dest, m)
-                            except OSError:
-                                pass
-                        _on_entry(total)
-                        continue  # already counted above
-
-                # Count on submission: ZIP has random access so the main loop
-                # finishes nearly instantly — updating progress here gives a
-                # smooth bar rather than a freeze-then-burst from as_completed.
+                parts = parts[strip:]
+            if not parts or parts[0] == "dev":
                 _on_entry(total)
+                continue
 
-            # Drain: wait for all workers and surface any exceptions.
-            # Progress is already fully updated from the submission loop above.
-            for fut in as_completed(futures):
-                fut.result()
+            name = "/".join(parts)
+            dest = os.path.join(rootfs_dir, name)
+            attr = info.external_attr >> 16
+
+            if stat.S_ISLNK(attr):
+                target = zf.read(info.filename).decode("utf-8", errors="replace")
+                parent = os.path.dirname(dest)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                _make_symlink(dest, target)
+
+            elif info.filename.endswith("/") or stat.S_ISDIR(attr):
+                _make_dir(dest, attr)
+
+            else:
+                parent = os.path.dirname(dest)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                with zf.open(info) as src, open(dest, "wb") as fh:
+                    shutil.copyfileobj(src, fh)
+                m = stat.S_IMODE(attr)
+                if m:
+                    try:
+                        os.chmod(dest, m)
+                    except OSError:
+                        pass
+
+            _on_entry(total)
 
     if use_tty:
         sys.stderr.write("\r\033[K")

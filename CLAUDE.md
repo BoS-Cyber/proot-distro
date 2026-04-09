@@ -117,14 +117,14 @@ The wheel is built with `setuptools>=77` and targets Metadata-Version 2.4. Uploa
 | `sysdata.py` | Fake `/proc`/`/sys` constants, `setup_fake_sysdata()`, `fake_proc_bindings()` |
 | `download.py` | `sha256_file()`, `download_file()` — both with TTY progress bars |
 | `rootfs.py` | Install helpers: `_write_environment()`, `_write_resolv_conf()`, `_write_hosts()`, `_register_android_ids()`, `_run_post_install()` |
-| `commands/install.py` | `command_install()`, `_validate_alias()`, `_detect_archive_type()`, `_extract_zip()`, `_extract_tar()`, `_stripped_name()`, `_write_reg()`, `_make_dir()`, `_make_symlink()`, `_install_termux_rootfs()` |
+| `commands/install.py` | `command_install()`, `_validate_alias()`, `_detect_archive_type()`, `_extract_zip()`, `_extract_tar()`, `_stripped_name()`, `_make_dir()`, `_make_symlink()`, `_install_termux_rootfs()` |
 | `commands/remove.py` | `command_remove()` |
 | `commands/rename.py` | `command_rename()` |
 | `commands/reset.py` | `command_reset()` |
 | `commands/login.py` | `command_login()` and its private helpers |
 | `commands/list.py` | `command_list()` |
-| `commands/backup.py` | `command_backup()`, `_compression_mode()`, `_COMPRESSION_ARG_MAP`, `_iter_entries()`, `_prepare_entry()`, `_write_entry()` |
-| `commands/restore.py` | `command_restore()`, `_detect_compression()`, `_route()`, `_remove_existing()`, `_write_reg()`, `_make_dir()`, `_make_symlink()`, `_make_hardlink()` |
+| `commands/backup.py` | `command_backup()`, `_compression_mode()`, `_COMPRESSION_ARG_MAP`, `_iter_entries()`, `_add_path()` |
+| `commands/restore.py` | `command_restore()`, `_detect_compression()`, `_route()`, `_remove_existing()` |
 | `commands/clear_cache.py` | `command_clear_cache()` |
 | `commands/copy.py` | `command_copy()`, `_resolve_copy_path()` |
 | `commands/help.py` | `command_help()`, `_HELP_COMMANDS` |
@@ -237,9 +237,8 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 - **Archive contents**: `proot-distro/{config_file}` followed by `installed-rootfs/{distro_name}/...`.
 - **Entry filtering**: block/character devices, FIFOs, and sockets are silently skipped. Symlinks are stored as symlinks (not followed). Symlinks to subdirectories are stored as single entries; `os.walk` is prevented from descending into them.
 - **Ownership**: uid/gid/uname/gname are zeroed for all entries. Extended attributes are not stored.
-- **Multithreading**: `_iter_entries()` walks the tree and yields `(src, arcname)` pairs in deterministic sorted order. A `ThreadPoolExecutor` reads all entries in parallel (`_prepare_entry()`). Files ≤ 4 MiB are buffered into `bytes`; files > 4 MiB are marked for streaming and written from disk in the main thread. Futures are consumed **in submission order** so the archive is always deterministic and `_write_entry()` never races.
-- **Permission fix**: before archiving, a multithreaded walk ensures all dirs have `r-x` and all files have at least `r--` (executables keep their `x` bit) so tar can read them.
-- **Progress bar**: TTY-only, written to stderr in the format `[*] [####----] XX%  N / Total files`, updated after each entry is written (main thread only, no locking needed). Bar is cleared with `\r\033[K` on both success and error.
+- **Permission fix**: before archiving, a sequential walk ensures all dirs have `r-x` and all files have at least `r--` (executables keep their `x` bit) so tar can read them.
+- **Progress bar**: TTY-only, written to stderr in the format `[*] [####----] XX%  N / Total files`, updated after each entry is written. Bar is cleared with `\r\033[K` on both success and error.
 
 ### Restore
 
@@ -249,8 +248,7 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 - **Entry routing**: each member's path is matched against `proot-distro/` (→ `configs_parent`) or `installed-rootfs/` (→ `rootfs_parent`); anything else is silently skipped.
 - **Conflict handling**: existing files and symlinks at the destination are removed before extraction; existing directories are merged (not replaced) when the incoming entry is also a directory, or removed with `shutil.rmtree` otherwise.
 - **Entry types**: regular files written with mode applied via `os.chmod`; symlinks created with `os.symlink`; hard links resolved within the same dest root via `os.link`; directories created with `os.makedirs` + `os.chmod`; block/character devices and FIFOs are silently skipped.
-- **Multithreading**: reading from the tar stream is always sequential in the main thread (mandatory — tar is inherently sequential). Filesystem writes are parallelised via `ThreadPoolExecutor`. Files ≤ 4 MiB are read into `bytes` in the main thread then dispatched to a worker (`_write_reg`). Files > 4 MiB are streamed directly to disk in the main thread to avoid memory pressure. Dirs, symlinks, and hard links are dispatched to workers (`_make_dir`, `_make_symlink`, `_make_hardlink`). After all members are consumed, remaining futures are drained with `as_completed`.
-- **Progress bar**: TTY-only, written to stderr, always updated from the main thread (no locking needed). Seekable file: members pre-collected → accurate `[####----] XX%  N / Total files` bar. Streaming stdin: total unknown → `N files extracted...` counter. Large files (streamed in main thread) update the bar immediately; all other entries update it as their futures complete via `as_completed`. Bar is cleared with `\r\033[K` on both success and error.
+- **Progress bar**: TTY-only, written to stderr. Seekable file: members pre-collected → accurate `[####----] XX%  N / Total files` bar. Streaming stdin: total unknown → `N files extracted...` counter. Progress is updated after each entry is fully written. Bar is cleared with `\r\033[K` on both success and error.
 
 ### Fake sysdata
 
@@ -262,26 +260,25 @@ Per-command help text is in `_HELP_COMMANDS` dict (lambdas) in `proot_distro/com
 
 ### Install extraction (`_extract_tar`, `_extract_zip`)
 
-Both functions live in `commands/install.py` and share three module-level worker functions: `_write_reg`, `_make_dir`, `_make_symlink` (not format-specific; used by both). Archive format is detected from file magic bytes by `_detect_archive_type()` (`PK\x03\x04` → zip, otherwise tar).
+Both functions live in `commands/install.py` and share two module-level helpers: `_make_dir`, `_make_symlink`. Archive format is detected from file magic bytes by `_detect_archive_type()` (`PK\x03\x04` → zip, otherwise tar).
 
 **`_extract_tar`** — extracts tar archives (any compression, auto-detected via `r:*`):
 
-- **Hard links** are copied as regular files via `shutil.copy2` rather than actual hard links, keeping the rootfs self-contained under proot. They are **deferred** to a post-drain phase so that `shutil.copy2` never races an in-progress write of the source file.
+- **Hard links** are copied as regular files via `shutil.copy2` rather than actual hard links, keeping the rootfs self-contained under proot. They are **deferred** to a post-loop phase so that `shutil.copy2` always finds the source file already written.
 - **Directories** always receive at least owner `rwx` (`mode | stat.S_IRWXU`) so proot can always traverse and write into them regardless of what the archive stores.
 - **Symlinks** stored as-is. Block/character devices, FIFOs, sockets silently skipped.
 - **Path stripping**: `_stripped_name(name, strip)` removes the first `strip` components from both entry names and hard-link target names.
 - **`exclude_dev=True`**: skips any entry whose top-level component is `dev` (used for normal-type installs).
-- **Multithreading**: reading from the tar stream is sequential in the main thread. Writes are parallelised via `ThreadPoolExecutor` using `_write_reg`, `_make_dir`, `_make_symlink`. Files ≤ 4 MiB are buffered into `bytes` then dispatched to a worker; files > 4 MiB are streamed to disk in the main thread. After all members are read, futures are drained with `as_completed`, then deferred hard links are copied.
-- **Progress bar**: TTY-only, `[####----] XX%  N / Total files` format on stderr. Skipped entries and large files update immediately; dirs, symlinks, and small files update via `as_completed`; hard links update after the deferred copy. Every member accounts for exactly one `_on_entry` call. Cleared with `\r\033[K` on completion.
+- **Progress bar**: TTY-only, `[####----] XX%  N / Total files` format on stderr. Members are pre-collected for an accurate total. `_on_entry` is called once per member immediately after it is processed (skipped entries and unresolvable hard links counted inline; deferred hard links counted after the copy). Cleared with `\r\033[K` on completion.
 
 **`_extract_zip`** — extracts ZIP archives (used for Termux bootstraps and any ZIP-format rootfs):
 
-- Same worker functions (`_write_reg`, `_make_dir`, `_make_symlink`) as `_extract_tar`. `_write_reg` skips `chmod` when the computed mode is 0 (ZIP entries without Unix attributes have `external_attr=0`; `stat.S_IMODE(0)==0` would otherwise set permissions to `----------`).
-- **Symlinks** detected via `stat.S_ISLNK(external_attr >> 16)`; target read in the main thread (ZipFile is not thread-safe for concurrent reads).
+- Uses `_make_dir` and `_make_symlink` helpers. `chmod` is skipped when the computed mode is 0 (ZIP entries without Unix attributes have `external_attr=0`; `stat.S_IMODE(0)==0` would otherwise set permissions to `----------`).
+- **Symlinks** detected via `stat.S_ISLNK(external_attr >> 16)`; target read via `zf.read()`.
 - **Directories** detected via trailing `/` or `stat.S_ISDIR`; guaranteed owner `rwx` via `_make_dir`.
+- **Regular files** extracted by streaming via `zf.open()` + `shutil.copyfileobj`.
 - **Path stripping and `dev` exclusion**: same logic as `_extract_tar`.
-- **Multithreading**: ZipFile reading always happens in the main thread. Symlink targets and small-file data are read in the main thread then dispatched to workers. Large files (> 4 MiB) are streamed to disk in the main thread.
-- **Progress bar**: progress is updated on **submission** (not on future completion), because ZIP has random access and the submission loop finishes nearly instantly — counting on completion would produce a freeze-then-burst effect. Large files (streamed in main thread) are counted immediately with `_on_entry` + `continue`. All other processed entries call `_on_entry` at the bottom of the loop after submission. The `as_completed` drain only calls `fut.result()` (error propagation; no progress update). Every entry accounts for exactly one `_on_entry` call. Bar cleared with `\r\033[K` on completion.
+- **Progress bar**: TTY-only, same format as `_extract_tar`. `_on_entry` is called once per entry at the bottom of the loop (skipped entries use an early `_on_entry` + `continue`). Cleared with `\r\033[K` on completion.
 
 ### Pure Python policy
 
