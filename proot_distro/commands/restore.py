@@ -32,6 +32,7 @@ _MAGIC_COMPRESS = (
     (b'\x1f\x8b',      'gz'),   # gzip
     (b'BZh',           'bz2'),  # bzip2
     (b'\xfd7zXZ\x00',  'xz'),   # xz
+    (b'\x5d\x00',      'xz'),   # lzma (legacy format; lzma.open handles both xz and lzma)
 )
 
 

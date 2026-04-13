@@ -35,11 +35,13 @@ _COMPRESS_EXTS = (
     ('.tbz2',     'bz2'),
     ('.tar.xz',   'xz'),
     ('.txz',      'xz'),
+    ('.tar.lzma', 'xz'),
+    ('.tlzma',    'xz'),
     ('.tar',      ''),
 )
 
 # Extensions that look like compression requests but are not supported.
-_UNSUPPORTED_EXTS = ('.tar.zst', '.tzst', '.tar.lz4', '.tar.lz', '.tar.lzma', '.tlzma')
+_UNSUPPORTED_EXTS = ('.tar.zst', '.tzst', '.tar.lz4', '.tar.lz')
 
 # Maps --compression argument values to tarfile compression identifiers.
 _COMPRESSION_ARG_MAP = {

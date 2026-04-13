@@ -237,7 +237,7 @@ _HELP_COMMANDS = {
           f"                       {C['CYAN']}of stdout. When no '{C['GREEN']}--compression{C['CYAN']}' is{C['RST']}\n"
           f"                       {C['CYAN']}given, compression is inferred from the{C['RST']}\n"
           f"                       {C['CYAN']}file extension (.tar.gz, .tar.bz2, .tar.xz,{C['RST']}\n"
-          f"                       {C['CYAN']}.tgz, .tbz2, .txz, .tar).{C['RST']}\n"
+          f"                       {C['CYAN']}.tar.lzma, .tgz, .tbz2, .txz, .tlzma, .tar).{C['RST']}\n"
           "\n"
           f"  {C['GREEN']}--compression TYPE {C['CYAN']}- Force a specific compression algorithm.{C['RST']}\n"
           f"                       {C['CYAN']}Takes priority over the file extension.{C['RST']}\n"
