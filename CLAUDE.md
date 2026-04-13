@@ -74,7 +74,21 @@ OCI architecture matching uses a separate `_OCI_ARCH_MAP` (e.g. `aarch64`→`arm
 
 ### Build recipes
 
-Located in `build-recipes/`. Current examples: `alpine.yaml` (rootfs), `debian.yaml` (mmdebstrap), `fedora.yaml` (oci_container), `archlinuxarm.yaml` (rootfs).
+Located in `build-recipes/`. Current recipes: `alpine.yaml` (rootfs), `archlinuxarm.yaml` (rootfs), `debian.yaml` (mmdebstrap), `fedora.yaml` (oci_container), `rocky.yaml` (oci_container), `ubuntu.yaml` (mmdebstrap).
+
+### CI: GitHub Actions
+
+`.github/workflows/build-rootfs.yml` builds rootfs tarballs on GitHub-hosted runners.
+
+**Triggers:**
+
+- `workflow_dispatch` — manual run; required string input `distributions` is a space-separated list of recipe names without extension (e.g. `alpine debian rocky`).
+- `push` — automatic; fires when any `build-recipes/*.yaml` file is modified.
+
+**Jobs:**
+
+1. `prepare` — determines which distributions to build and emits a JSON matrix. For `workflow_dispatch` it parses the input; for `push` it diffs `github.event.before`..`github.sha` over `build-recipes/*.yaml` and extracts the changed names (builds everything on first push to a branch). Skips `build` entirely when the matrix is empty.
+2. `build` — runs once per distribution in parallel (`fail-fast: false`). Installs `pyyaml` and `mmdebstrap`, runs `sudo python3 bootstrap-rootfs.py build-recipes/<distro>.yaml -o rootfs`, then uploads `./rootfs/` as artifact `rootfs-<distro>`.
 
 ---
 
