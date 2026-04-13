@@ -13,6 +13,7 @@ dependencies = ["pyyaml"]
 
 [project.scripts]
 proot-distro = "proot_distro.cli:main"
+pd = "proot_distro.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["proot_distro*"]
