@@ -61,4 +61,4 @@ def msg(*args):
 
 
 def show_version():
-    msg(f"{C['ICYAN']}Proot-Distro v{PROGRAM_VERSION} by Termux (@sylirre).{C['RST']}")
+    msg(f"{C['ICYAN']}Proot-Distro version '{PROGRAM_VERSION}' by Termux (@sylirre).{C['RST']}")
