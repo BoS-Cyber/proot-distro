@@ -222,7 +222,7 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 
 `install` accepts `--name ALIAS` (stored as `args.custom_dist_name`) to install a distribution under a different alias.
 
-`backup` accepts `--compression TYPE` (choices: `gzip`, `bzip2`, `xz`, `none`; stored as `args.compression`) to force a specific compression algorithm, overriding extension-based detection. Applies to both file and stdout output.
+`backup` accepts `--compress TYPE` (choices: `gzip`, `bzip2`, `xz`, `none`; stored as `args.compression`) to force a specific compression algorithm, overriding extension-based detection. Applies to both file and stdout output.
 
 ### Colors
 
@@ -246,7 +246,7 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 
 `command_backup()` uses a pure-Python tar implementation (no `tar` subprocess).
 
-- **Compression** is determined in this priority order: (1) `--compression TYPE` CLI argument (`gzip`, `bzip2`, `xz`, `none`) stored in `_COMPRESSION_ARG_MAP`; (2) output filename extension via `_compression_mode()` (`.tar.gz`/`.tgz` → gzip, `.tar.bz2`/`.tbz2` → bzip2, `.tar.xz`/`.txz` → xz, `.tar.lzma`/`.tlzma` → xz, `.tar` → uncompressed; recognised-but-unsupported formats raise a clear error; unknown extensions fall back to uncompressed). `--compression` applies to both file and stdout output. Without `--compression`, stdout defaults to uncompressed.
+- **Compression** is determined in this priority order: (1) `--compress TYPE` CLI argument (`gzip`, `bzip2`, `xz`, `none`) stored in `_COMPRESSION_ARG_MAP`; (2) output filename extension via `_compression_mode()` (`.tar.gz`/`.tgz` → gzip, `.tar.bz2`/`.tbz2` → bzip2, `.tar.xz`/`.txz` → xz, `.tar.lzma`/`.tlzma` → xz, `.tar` → uncompressed; recognised-but-unsupported formats raise a clear error; unknown extensions fall back to uncompressed). `--compress` applies to both file and stdout output. Without `--compress`, stdout defaults to uncompressed.
 - **tar mode**: seekable file output uses `w:{comp}` (e.g. `w:gz`); streaming stdout uses `w|{comp}` (e.g. `w|gz`). Both handle `comp=''` correctly as uncompressed (`w:` / `w|`).
 - **Archive contents**: `proot-distro/{config_file}` followed by `installed-rootfs/{distro_name}/...`.
 - **Entry filtering**: block/character devices, FIFOs, and sockets are silently skipped. Symlinks are stored as symlinks (not followed). Symlinks to subdirectories are stored as single entries; `os.walk` is prevented from descending into them.

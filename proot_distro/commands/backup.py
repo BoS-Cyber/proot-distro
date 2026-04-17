@@ -43,7 +43,7 @@ _COMPRESS_EXTS = (
 # Extensions that look like compression requests but are not supported.
 _UNSUPPORTED_EXTS = ('.tar.zst', '.tzst', '.tar.lz4', '.tar.lz')
 
-# Maps --compression argument values to tarfile compression identifiers.
+# Maps --compress argument values to tarfile compression identifiers.
 _COMPRESSION_ARG_MAP = {
     'gzip':  'gz',
     'bzip2': 'bz2',
@@ -130,7 +130,7 @@ def _add_path(tf: tarfile.TarFile, src: str, arcname: str) -> None:
 def command_backup(args, configs: dict) -> None:
     distro_name = args.alias
     output_path = getattr(args, "output", None)
-    compression_arg = getattr(args, "compression", None)
+    compression_arg = getattr(args, "compress", None)
 
     if distro_name not in configs:
         msg()
