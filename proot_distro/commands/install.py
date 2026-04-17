@@ -440,6 +440,13 @@ def command_install(args, configs: dict) -> None:
             msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Running distribution-specific configuration steps...{C['RST']}")
             _run_post_install(install_name, cfg.post_install_automation, distro_arch)
 
+    except KeyboardInterrupt:
+        if sys.stderr.isatty():
+            sys.stderr.write("\r\033[K")
+            sys.stderr.flush()
+        msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Aborted by user.{C['RST']}")
+        _cleanup()
+        sys.exit(1)
     except Exception:
         _cleanup()
         raise

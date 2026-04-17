@@ -96,6 +96,15 @@ def download_file(url: str, dest: str, max_retries: int = 5, retry_delay: int = 
             os.replace(tmp, dest)
             msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Finished downloading ({_fmt_size(downloaded)}).{C['RST']}")
             return
+        except KeyboardInterrupt:
+            if sys.stderr.isatty():
+                sys.stderr.write("\r\033[K")
+                sys.stderr.flush()
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
         except (urllib.error.URLError, OSError) as exc:
             if sys.stderr.isatty():
                 sys.stderr.write("\r\033[K")
