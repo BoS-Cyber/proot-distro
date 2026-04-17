@@ -219,6 +219,12 @@ def command_restore(args, configs: dict) -> None:
             sys.stderr.flush()
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Finished.{C['RST']}")
 
+    except KeyboardInterrupt:
+        if use_tty:
+            sys.stderr.write("\r\033[K")
+            sys.stderr.flush()
+        msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Aborted by user.{C['RST']}")
+        sys.exit(1)
     except (OSError, tarfile.TarError) as exc:
         if use_tty:
             sys.stderr.write("\r\033[K")
