@@ -22,7 +22,79 @@ from proot_distro.colors import C, msg, show_version
 
 
 _HELP_COMMANDS = {
-    "install":  lambda: (
+    "backup": lambda: (
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}backup {C['CYAN']}[OPTIONS] DISTRIBUTION{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}bak{C['CYAN']}, {C['GREEN']}bkp{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Back up a specified distribution installation into TAR archive.{C['RST']}\n"
+          f"{C['CYAN']}Compression determined by output file extension or used options.{C['RST']}\n"
+          f"{C['CYAN']}Data sent via stdout is not compressed by default.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--compression TYPE {C['CYAN']}- Force a specific compression algorithm.{C['RST']}\n"
+          f"                       {C['CYAN']}Takes priority over the file extension.{C['RST']}\n"
+          f"                       {C['CYAN']}Supported values: {C['GREEN']}gzip{C['CYAN']}, {C['GREEN']}bzip2{C['CYAN']}, {C['GREEN']}xz{C['CYAN']}, {C['GREEN']}none{C['CYAN']}.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--output [file]    {C['CYAN']}- Write tarball to specified file instead{C['RST']}\n"
+          f"                       {C['CYAN']}of stdout. When no '{C['GREEN']}--compression{C['CYAN']}' is{C['RST']}\n"
+          f"                       {C['CYAN']}given, compression is inferred from the{C['RST']}\n"
+          f"                       {C['CYAN']}file extension (like tar, tgz, txz).{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Selected distribution should be referenced by alias which can be{C['RST']}\n"
+          f"{C['CYAN']}obtained by this command: {C['GREEN']}{PROGRAM_NAME} list{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
+    ),
+    "clear-cache": lambda: (
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}clear-cache{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}clear, cl{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Remove all cached rootfs archives.{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
+    ),
+    "copy": lambda: (
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}copy {C['CYAN']}[OPTIONS] [DIST:]SRC [DIST:]DEST{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}cp{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Copy files from/to distribution.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Both source and destination arguments may be either as a local{C['RST']}\n"
+          f"{C['CYAN']}path or path of file inside distribution container.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--move             {C['CYAN']}- Move instead of copying.{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--verbose          {C['CYAN']}- Show the log of copied files.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Glob is not supported. Only one file or directory can be copied{C['RST']}\n"
+          f"{C['CYAN']}at a time.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Example how to copy local file to distribution:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}{PROGRAM_NAME} copy ./file.txt ubuntu:/root/file.txt{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
+    ),
+    "install": lambda: (
         msg(
           "\n"
           f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}install {C['CYAN']}[OPTIONS] DISTRIBUTION{C['RST']}\n"
@@ -51,65 +123,24 @@ _HELP_COMMANDS = {
         show_version(),
         msg(),
     ),
-    "remove":   lambda: (
+    "list": lambda: (
         msg(
           "\n"
-          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}remove {C['CYAN']}DISTRIBUTION{C['RST']}\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}list {C['CYAN']}[OPTIONS]{C['RST']}\n"
           "\n"
-          f"{C['CYAN']}Command aliases: {C['GREEN']}rm{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Remove a specified Linux distribution.{C['RST']}\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}li{C['CYAN']}, {C['GREEN']}ls{C['RST']}\n"
           "\n"
           f"{C['CYAN']}Options:{C['RST']}\n"
           "\n"
           f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
           "\n"
-          f"{C['CYAN']}Be careful when using it because you will not be prompted for{C['RST']}\n"
-          f"{C['CYAN']}confirmation and all data saved within the distribution will{C['RST']}\n"
-          f"{C['CYAN']}instantly gone.{C['RST']}\n"
+          f"  {C['GREEN']}--verbose          {C['CYAN']}- Detailed output.{C['RST']}\n"
+          "\n"
         ),
         show_version(),
         msg(),
     ),
-    "rename":   lambda: (
-        msg(
-          "\n"
-          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}rename {C['CYAN']}OLDNAME NEWNAME{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Command aliases: {C['GREEN']}mv{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Rename an installed distribution.{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Options:{C['RST']}\n"
-          "\n"
-          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Note that renaming default distribution will take a while{C['RST']}\n"
-          f"{C['CYAN']}as PRoot-Distro has to update symlinks. If user renames a{C['RST']}\n"
-          f"{C['CYAN']}default distribution, the plug-in copy will be created.{C['RST']}\n"
-        ),
-        show_version(),
-        msg(),
-    ),
-    "reset":    lambda: (
-        msg(
-          "\n"
-          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}reset {C['CYAN']}DISTRIBUTION{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Reinstall the specified Linux distribution from scratch.{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Options:{C['RST']}\n"
-          "\n"
-          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Be careful when using it because you will not be prompted for{C['RST']}\n"
-          f"{C['CYAN']}confirmation and all data saved within the distribution will{C['RST']}\n"
-          f"{C['CYAN']}instantly gone.{C['RST']}\n"
-        ),
-        show_version(),
-        msg(),
-    ),
-    "login":    lambda: (
+    "login": lambda: (
         msg(
           "\n"
           f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}login {C['CYAN']}[OPTIONS] DISTRIBUTION [-- COMMAND]{C['RST']}\n"
@@ -203,54 +234,65 @@ _HELP_COMMANDS = {
         show_version(),
         msg(),
     ),
-    "list":     lambda: (
+    "remove": lambda: (
         msg(
           "\n"
-          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}list {C['CYAN']}[OPTIONS]{C['RST']}\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}remove {C['CYAN']}DISTRIBUTION{C['RST']}\n"
           "\n"
-          f"{C['CYAN']}Command aliases: {C['GREEN']}li{C['CYAN']}, {C['GREEN']}ls{C['RST']}\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}rm{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Remove a specified Linux distribution.{C['RST']}\n"
           "\n"
           f"{C['CYAN']}Options:{C['RST']}\n"
           "\n"
           f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
           "\n"
-          f"  {C['GREEN']}--verbose          {C['CYAN']}- Detailed output.{C['RST']}\n"
-          "\n"
+          f"{C['CYAN']}Be careful when using it because you will not be prompted for{C['RST']}\n"
+          f"{C['CYAN']}confirmation and all data saved within the distribution will{C['RST']}\n"
+          f"{C['CYAN']}instantly gone.{C['RST']}\n"
         ),
         show_version(),
         msg(),
     ),
-    "backup":   lambda: (
+    "rename": lambda: (
         msg(
           "\n"
-          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}backup {C['CYAN']}[OPTIONS] DISTRIBUTION{C['RST']}\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}rename {C['CYAN']}OLDNAME NEWNAME{C['RST']}\n"
           "\n"
-          f"{C['CYAN']}Command aliases: {C['GREEN']}bak{C['CYAN']}, {C['GREEN']}bkp{C['RST']}\n"
+          f"{C['CYAN']}Command aliases: {C['GREEN']}mv{C['RST']}\n"
           "\n"
-          f"{C['CYAN']}Back up a specified distribution installation into tarball.{C['RST']}\n"
+          f"{C['CYAN']}Rename an installed distribution.{C['RST']}\n"
           "\n"
           f"{C['CYAN']}Options:{C['RST']}\n"
           "\n"
           f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
           "\n"
-          f"  {C['GREEN']}--output [file]    {C['CYAN']}- Write tarball to specified file instead{C['RST']}\n"
-          f"                       {C['CYAN']}of stdout. When no '{C['GREEN']}--compression{C['CYAN']}' is{C['RST']}\n"
-          f"                       {C['CYAN']}given, compression is inferred from the{C['RST']}\n"
-          f"                       {C['CYAN']}file extension (.tar.gz, .tar.bz2, .tar.xz,{C['RST']}\n"
-          f"                       {C['CYAN']}.tar.lzma, .tgz, .tbz2, .txz, .tlzma, .tar).{C['RST']}\n"
-          "\n"
-          f"  {C['GREEN']}--compression TYPE {C['CYAN']}- Force a specific compression algorithm.{C['RST']}\n"
-          f"                       {C['CYAN']}Takes priority over the file extension.{C['RST']}\n"
-          f"                       {C['CYAN']}Supported values: {C['GREEN']}gzip{C['CYAN']}, {C['GREEN']}bzip2{C['CYAN']}, {C['GREEN']}xz{C['CYAN']}, {C['GREEN']}none{C['CYAN']}.{C['RST']}\n"
-          f"                       {C['CYAN']}Also applies when writing to stdout.{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Selected distribution should be referenced by alias which can be{C['RST']}\n"
-          f"{C['CYAN']}obtained by this command: {C['GREEN']}{PROGRAM_NAME} list{C['RST']}\n"
+          f"{C['CYAN']}Note that renaming default distribution will take a while{C['RST']}\n"
+          f"{C['CYAN']}as PRoot-Distro has to update symlinks. If user renames a{C['RST']}\n"
+          f"{C['CYAN']}default distribution, the plug-in copy will be created.{C['RST']}\n"
         ),
         show_version(),
         msg(),
     ),
-    "restore":  lambda: (
+    "reset": lambda: (
+        msg(
+          "\n"
+          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}reset {C['CYAN']}DISTRIBUTION{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Reinstall the specified Linux distribution from scratch.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Options:{C['RST']}\n"
+          "\n"
+          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
+          "\n"
+          f"{C['CYAN']}Be careful when using it because you will not be prompted for{C['RST']}\n"
+          f"{C['CYAN']}confirmation and all data saved within the distribution will{C['RST']}\n"
+          f"{C['CYAN']}instantly gone.{C['RST']}\n"
+        ),
+        show_version(),
+        msg(),
+    ),
+    "restore": lambda: (
         msg(
           "\n"
           f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}restore {C['CYAN']}[OPTIONS] [BACKUP_FILE]{C['RST']}\n"
@@ -273,55 +315,13 @@ _HELP_COMMANDS = {
         show_version(),
         msg(),
     ),
-    "clear-cache": lambda: (
-        msg(
-          "\n"
-          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}clear-cache{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Command aliases: {C['GREEN']}clear, cl{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Remove all cached rootfs archives.{C['RST']}\n"
-        ),
-        show_version(),
-        msg(),
-    ),
-    "copy":     lambda: (
-        msg(
-          "\n"
-          f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME} {C['GREEN']}copy {C['CYAN']}[OPTIONS] [DIST:]SRC [DIST:]DEST{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Command aliases: {C['GREEN']}cp{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Copy files from/to distribution.{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Both source and destination arguments may be either as a local{C['RST']}\n"
-          f"{C['CYAN']}path or path of file inside distribution container.{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Options:{C['RST']}\n"
-          "\n"
-          f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
-          "\n"
-          f"  {C['GREEN']}--move             {C['CYAN']}- Move instead of copying.{C['RST']}\n"
-          "\n"
-          f"  {C['GREEN']}--verbose          {C['CYAN']}- Show the log of copied files.{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Glob is not supported. Only one file or directory can be copied{C['RST']}\n"
-          f"{C['CYAN']}at a time.{C['RST']}\n"
-          "\n"
-          f"{C['CYAN']}Example how to copy local file to distribution:{C['RST']}\n"
-          "\n"
-          f"  {C['GREEN']}{PROGRAM_NAME} copy ./file.txt ubuntu:/root/file.txt{C['RST']}\n"
-        ),
-        show_version(),
-        msg(),
-    ),
 }
 
 
 def command_help() -> None:
     msg(
       "\n"
-      f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME}{C['CYAN']} [COMMAND] [ARGUMENTS]{C['RST']}\n"
+      f"{C['BYELLOW']}Usage: {C['BCYAN']}{PROGRAM_NAME}{C['CYAN']} [{C['GREEN']}COMMAND{C['CYAN']}] [ARGUMENTS]{C['RST']}\n"
       "\n"
       f"{C['CYAN']}PRoot-Distro is an utility that makes it simple to install,{C['RST']}\n"
       f"{C['CYAN']}manage and run rootless containers in Termux. It creates{C['RST']}\n"
