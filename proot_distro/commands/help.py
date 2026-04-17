@@ -41,7 +41,7 @@ _HELP_COMMANDS = {
           f"                       {C['CYAN']}Takes priority over the file extension.{C['RST']}\n"
           f"                       {C['CYAN']}Supported values: {C['GREEN']}gzip{C['CYAN']}, {C['GREEN']}bzip2{C['CYAN']}, {C['GREEN']}xz{C['CYAN']}, {C['GREEN']}none{C['CYAN']}.{C['RST']}\n"
           "\n"
-          f"  {C['GREEN']}--output [file]    {C['CYAN']}- Write tarball to specified file instead{C['RST']}\n"
+          f"  {C['GREEN']}--output [file]    {C['CYAN']}- Write contents to specified file instead{C['RST']}\n"
           f"                       {C['CYAN']}of stdout. When no '{C['GREEN']}--compress{C['CYAN']}' option{C['RST']}\n"
           f"                       {C['CYAN']}is given, compression is inferred from{C['RST']}\n"
           f"                       {C['CYAN']}the file extension (like tar, tgz, txz).{C['RST']}\n"
@@ -134,7 +134,7 @@ _HELP_COMMANDS = {
           "\n"
           f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
           "\n"
-          f"  {C['GREEN']}--verbose          {C['CYAN']}- Detailed output.{C['RST']}\n"
+          f"  {C['GREEN']}--detailed         {C['CYAN']}- Show version, status and other info.{C['RST']}\n"
           "\n"
         ),
         show_version(),

@@ -24,14 +24,14 @@ from proot_distro.colors import C, msg
 
 
 def command_list(args, configs: dict) -> None:
-    verbose = getattr(args, "verbose", False)
+    detailed = getattr(args, "detailed", False)
     msg()
     if not configs:
         msg(f"{C['YELLOW']}No distribution configs found.{C['RST']}")
         msg()
         msg(f"{C['YELLOW']}Please check the directory '{DISTRO_CONFIGS_DIR}' and add at least one distribution config.{C['RST']}")
     else:
-        if verbose:
+        if detailed:
             msg(f"{C['CYAN']}Supported distributions:{C['RST']}")
         else:
             msg(f"{C['CYAN']}Supported distributions (format: name < alias >):{C['RST']}")
@@ -40,7 +40,7 @@ def command_list(args, configs: dict) -> None:
         for alias in sorted(configs):
             cfg = configs[alias]
             installed = os.path.isdir(os.path.join(INSTALLED_ROOTFS_DIR, alias))
-            if verbose:
+            if detailed:
                 msg()
                 msg(f"  {C['CYAN']}* {C['YELLOW']}{cfg.name}{C['RST']}")
                 msg()
