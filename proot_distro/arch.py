@@ -33,9 +33,6 @@ def get_device_cpu_arch() -> str:
     return machine
 
 
-def get_distro_arch_override() -> str:
-    return os.environ.get("DISTRO_ARCH", "")
-
 
 def supports_32bit() -> bool:
     """Return True if the host CPU supports 32-bit userspace execution."""
@@ -149,7 +146,7 @@ def get_emulator_args(distro_arch: str, device_arch: str) -> list:
 
     if not emu_path:
         msg()
-        msg(f"{C['BRED']}Error: DISTRO_ARCH has unknown value '{C['YELLOW']}{distro_arch}{C['BRED']}'. "
+        msg(f"{C['BRED']}Error: unsupported architecture '{C['YELLOW']}{distro_arch}{C['BRED']}'. "
             f"Valid values are: aarch64, arm, i686, riscv64, x86_64.{C['RST']}")
         msg()
         sys.exit(1)

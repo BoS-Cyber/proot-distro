@@ -35,7 +35,7 @@ from proot_distro.constants import (
 )
 from proot_distro.colors import C, msg
 from proot_distro.config import load_config, _write_yaml, expand_url
-from proot_distro.arch import get_device_cpu_arch, get_distro_arch_override
+from proot_distro.arch import get_device_cpu_arch
 from proot_distro.sysdata import setup_fake_sysdata
 from proot_distro.download import sha256_file, download_file
 from proot_distro.rootfs import (
@@ -356,7 +356,7 @@ def command_install(args, configs: dict) -> None:
 
     # Determine architecture.
     device_arch = get_device_cpu_arch()
-    distro_arch = get_distro_arch_override() or device_arch
+    distro_arch = getattr(args, "override_arch", None) or device_arch
     arch_entry = next((e for e in cfg.architectures if e.arch == distro_arch), None)
     if arch_entry is None:
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}The distribution is not available for CPU architecture '{distro_arch}'.{C['RST']}")

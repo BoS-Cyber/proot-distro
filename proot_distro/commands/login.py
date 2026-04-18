@@ -35,7 +35,6 @@ from proot_distro.constants import (
 from proot_distro.colors import C, msg
 from proot_distro.arch import (
     get_device_cpu_arch,
-    get_distro_arch_override,
     detect_installed_arch,
     supports_32bit,
     get_emulator_args,
@@ -265,7 +264,7 @@ def command_login(args, configs: dict) -> None:
     # Architecture detection.
     target_arch = detect_installed_arch(distro_name)
     if target_arch == "unknown":
-        target_arch = get_distro_arch_override() or get_device_cpu_arch()
+        target_arch = get_device_cpu_arch()
 
     device_arch = get_device_cpu_arch()
 
