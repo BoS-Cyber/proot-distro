@@ -69,21 +69,33 @@ def command_copy(args, configs: dict) -> None:
             msg()
             sys.exit(1)
 
+    def _verbose_copy2(src, dst, *, follow_symlinks=True):
+        msg(f"  {C['CYAN']}Copying: '{src}'{C['RST']}")
+        return shutil.copy2(src, dst, follow_symlinks=follow_symlinks)
+
     try:
         if move_mode:
             msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Moving files...{C['RST']}")
+            if verbose:
+                if os.path.isdir(src_path):
+                    for root, _dirs, files in os.walk(src_path):
+                        for fname in files:
+                            fpath = os.path.join(root, fname)
+                            rel = os.path.relpath(fpath, src_path)
+                            msg(f"  {C['CYAN']}Moving: '{fpath}' -> '{os.path.join(dest_path, rel)}'{C['RST']}")
+                else:
+                    msg(f"  {C['CYAN']}Moving: '{src_path}' -> '{dest_path}'{C['RST']}")
             shutil.move(src_path, dest_path)
         else:
             msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Copying files, this may take a while...{C['RST']}")
-            if verbose:
-                msg()
+            copy_fn = _verbose_copy2 if verbose else shutil.copy2
             if os.path.isdir(src_path):
                 shutil.copytree(src_path, dest_path, symlinks=True,
-                                copy_function=shutil.copy2)
+                                copy_function=copy_fn)
             else:
+                if verbose:
+                    msg(f"  {C['CYAN']}Copying: '{src_path}'{C['RST']}")
                 shutil.copy2(src_path, dest_path)
-            if verbose:
-                msg()
     except OSError as exc:
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Failure.{C['RST']}")
         msg()
