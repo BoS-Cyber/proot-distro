@@ -103,7 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # list
     p_list = sub.add_parser("list", aliases=["li", "ls"], add_help=False)
-    p_list.add_argument("-v", "--verbose", action="store_true")
+    p_list.add_argument("--detailed", action="store_true")
     p_list.add_argument("-h", "--help", action="store_true")
 
     # backup
