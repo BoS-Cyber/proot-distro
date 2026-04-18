@@ -204,7 +204,7 @@ _HELP_COMMANDS = {
           "\n"
           f"  {C['CYAN']}* {C['YELLOW']}/apex {C['CYAN']}(only Android 10+){C['RST']}\n"
           f"  {C['CYAN']}* {C['YELLOW']}/data/dalvik-cache{C['RST']}\n"
-          f"  {C['CYAN']}* {C['YELLOW']}/data/data/@TERMUX_APP_PACKAGE@{C['RST']}\n"
+          f"  {C['CYAN']}* {C['YELLOW']}/data/data/{TERMUX_APP_PACKAGE}{C['RST']}\n"
           f"  {C['CYAN']}* {C['YELLOW']}/sdcard{C['RST']}\n"
           f"  {C['CYAN']}* {C['YELLOW']}/storage{C['RST']}\n"
           f"  {C['CYAN']}* {C['YELLOW']}/system{C['RST']}\n"
