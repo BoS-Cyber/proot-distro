@@ -70,7 +70,7 @@ def command_copy(args, configs: dict) -> None:
             sys.exit(1)
 
     def _verbose_copy2(src, dst, *, follow_symlinks=True):
-        msg(f"  {C['CYAN']}Copying: '{src}'{C['RST']}")
+        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Copying: '{src}'{C['RST']}")
         return shutil.copy2(src, dst, follow_symlinks=follow_symlinks)
 
     try:
@@ -82,9 +82,9 @@ def command_copy(args, configs: dict) -> None:
                         for fname in files:
                             fpath = os.path.join(root, fname)
                             rel = os.path.relpath(fpath, src_path)
-                            msg(f"  {C['CYAN']}Moving: '{fpath}' -> '{os.path.join(dest_path, rel)}'{C['RST']}")
+                            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Moving: '{fpath}' -> '{os.path.join(dest_path, rel)}'{C['RST']}")
                 else:
-                    msg(f"  {C['CYAN']}Moving: '{src_path}' -> '{dest_path}'{C['RST']}")
+                    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Moving: '{src_path}' -> '{dest_path}'{C['RST']}")
             shutil.move(src_path, dest_path)
         else:
             msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Copying files, this may take a while...{C['RST']}")
@@ -94,7 +94,7 @@ def command_copy(args, configs: dict) -> None:
                                 copy_function=copy_fn)
             else:
                 if verbose:
-                    msg(f"  {C['CYAN']}Copying: '{src_path}'{C['RST']}")
+                    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Copying: '{src_path}'{C['RST']}")
                 shutil.copy2(src_path, dest_path)
     except OSError as exc:
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Failure.{C['RST']}")
