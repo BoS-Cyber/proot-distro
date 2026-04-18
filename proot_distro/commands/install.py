@@ -411,13 +411,27 @@ def command_install(args, configs: dict) -> None:
 
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Extracting rootfs, please wait...{C['RST']}")
 
+        tarball_strip = cfg.tarball_strip
+        override_strip = os.environ.get("PD_OVERRIDE_TARBALL_STRIP_OPT")
+        if override_strip is not None:
+            try:
+                tarball_strip = int(override_strip)
+                if tarball_strip < 0:
+                    raise ValueError
+            except ValueError:
+                msg()
+                msg(f"{C['BRED']}Error: PD_OVERRIDE_TARBALL_STRIP_OPT must be a non-negative integer, got '{C['YELLOW']}{override_strip}{C['BRED']}'.{C['RST']}")
+                msg()
+                _cleanup()
+                sys.exit(1)
+
         if cfg.distro_type == "termux":
-            _install_termux_rootfs(archive_path, rootfs_dir, cfg.tarball_strip)
+            _install_termux_rootfs(archive_path, rootfs_dir, tarball_strip)
         else:
             if _detect_archive_type(archive_path) == "zip":
-                _extract_zip(archive_path, rootfs_dir, cfg.tarball_strip, rootfs_dir)
+                _extract_zip(archive_path, rootfs_dir, tarball_strip, rootfs_dir)
             else:
-                _extract_tar(archive_path, rootfs_dir, cfg.tarball_strip, exclude_dev=True)
+                _extract_tar(archive_path, rootfs_dir, tarball_strip, exclude_dev=True)
 
             if not os.path.isdir(os.path.join(rootfs_dir, "etc")):
                 msg()
