@@ -132,7 +132,7 @@ The wheel is built with `setuptools>=77` and targets Metadata-Version 2.4. Uploa
 | `download.py` | `sha256_file()`, `download_file()` — both with TTY progress bars |
 | `rootfs.py` | Install helpers: `_write_environment()`, `_write_resolv_conf()`, `_write_hosts()`, `_register_android_ids()`, `_run_post_install()` |
 | `commands/install.py` | `command_install()`, `_validate_alias()`, `_detect_archive_type()`, `_extract_zip()`, `_extract_tar()`, `_stripped_name()`, `_make_dir()`, `_make_symlink()`, `_install_termux_rootfs()` |
-| `commands/remove.py` | `command_remove()` |
+| `commands/remove.py` | `command_remove()`, `_remove_path()` |
 | `commands/rename.py` | `command_rename()` |
 | `commands/reset.py` | `command_reset()` |
 | `commands/login.py` | `command_login()` and its private helpers |
@@ -184,7 +184,7 @@ URL templates support `${version}`, `${version:offset:length}`, and `${architect
 - `_ensure_all_configs()` — copies every bundled config that is not yet present. Called before `list` and `help` (which need all configs).
 - `is_bundled_config(alias)` — returns `True` if `proot_distro/configs/{alias}.yaml` exists. Used by `remove` and `rename` to decide config file handling.
 
-`install --name ALIAS` creates `ALIAS.yaml` in `DISTRO_CONFIGS_DIR` as a plain copy of the source distribution's config (no name mangling). On failure during install, the created config file is removed. `remove` deletes `alias.yaml` only for non-bundled distributions (bundled configs remain for future installs). `rename` copies `orig.yaml` → `new.yaml` for bundled originals (preserving the bundled file), and moves (copy + delete) for non-bundled ones.
+`install --name ALIAS` creates `ALIAS.yaml` in `DISTRO_CONFIGS_DIR` as a plain copy of the source distribution's config (no name mangling). An empty `--name ''` is rejected immediately with an error. On failure during install, the created config file is removed. `remove` deletes `alias.yaml` only for non-bundled distributions (bundled configs remain for future installs), and only after the rootfs has been fully removed. `rename` copies `orig.yaml` → `new.yaml` for bundled originals (preserving the bundled file), and moves (copy + delete) for non-bundled ones.
 
 ### Distribution type: `normal` vs `termux`
 
@@ -220,7 +220,11 @@ The optional `type` field in a config YAML selects the distribution type; it def
 
 All required positional arguments are declared `nargs='?'` in argparse so that missing arguments are caught manually rather than by argparse. `_REQUIRED_ARGS` in `cli.py` maps each canonical command to a list of `(arg_name, error_message)` pairs checked in order before dispatch. On failure: blank line, error message, then the command's help text (via `_HELP_COMMANDS`). `restore` handles its own missing-input error inside `command_restore()` (depends on stdin TTY state).
 
-`install` accepts `--name ALIAS` (stored as `args.custom_dist_name`) to install a distribution under a different alias.
+`install` accepts `--name ALIAS` (stored as `args.custom_dist_name`) to install a distribution under a different alias. An empty string is rejected before any other validation.
+
+`remove` accepts `-v`/`--verbose` to print each removed file and directory in real time as they are deleted.
+
+`login` accepts `--bind PATH[:PATH]` (repeatable). The source component is always resolved to an absolute path via `os.path.abspath` (so `.` and `..` are expanded). The destination component must not be `.` or `..` — such values are rejected with an error before proot is invoked. Options like `--bind` are parsed correctly regardless of whether `alias` appears before or after them on the command line (`login_cmd` uses `nargs='*'`, not `REMAINDER`).
 
 `backup` accepts `--compress TYPE` (choices: `gzip`, `bzip2`, `xz`, `none`; stored as `args.compression`) to force a specific compression algorithm, overriding extension-based detection. Applies to both file and stdout output.
 
@@ -241,6 +245,22 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 `download_file()` uses `urllib.request` (no external tools). Retries up to 5 times with 5-second delay. On a TTY, shows an in-place progress bar (`\r`-based, cleared with `\r\033[K`) in the format `[*] [####----] 20%  1.3 MiB / 6.4 MiB`, followed by `[*] Finished downloading (N MiB).` on completion. On CTRL-C, clears the TTY progress bar, removes the partial `.tmp` file, and re-raises `KeyboardInterrupt` for the caller to handle.
 
 `sha256_file()` shows the same style of progress bar during integrity verification. The install flow messages are: `[*] Verifying rootfs checksum...` → progress → `[*] Integrity check passed.` (or `[!] Verification failure: downloaded file is corrupted.` on mismatch).
+
+### Remove
+
+`command_remove()` wipes a distribution's rootfs and, for non-bundled distributions, its config file.
+
+- **Order**: rootfs is removed first; the config file is only deleted after the rootfs removal succeeds completely.
+- **`_remove_path(path, on_remove=None)`**: recursive removal with on-the-fly permission fixing. Directories receive at least `S_IRWXU` before `listdir` is attempted (handles subtrees that were recursively `chmod 000`). Regular files receive at least `S_IRUSR | S_IWUSR` before `unlink`. Symlinks are unlinked directly without `chmod`. `rmdir` on a directory is only attempted after all its children are successfully removed. Returns `True` on full success; any failure returns `False` and the partial state is left on disk. The optional `on_remove` callback is called with the path of each successfully removed entry (file, symlink, or directory).
+- **`--verbose`**: passes an `on_remove` callback that logs each removed path with the standard `[*]` prefix.
+
+### Copy
+
+`command_copy()` copies or moves a file or directory tree between host paths and/or paths inside installed rootfs directories (resolved via `dist:path` notation by `_resolve_copy_path()`).
+
+- **`--verbose`** (`-v`): logs each copied file as `[*] Copying: 'src' -> 'dst'` in real time (directory trees use a `_verbose_copy2` closure passed as `copy_function` to `copytree`; single-file copies log before the call). For move mode, the source tree is pre-walked and all paths are logged before `shutil.move` is called.
+- **`--move`** (`-m`): uses `shutil.move` instead of `shutil.copy2`/`copytree`.
+- **CTRL-C**: TTY line is cleared, `[!] Aborted by user.` is printed, and the process exits. Partial destination is not removed.
 
 ### Backup
 
