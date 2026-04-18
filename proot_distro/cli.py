@@ -55,6 +55,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_install = sub.add_parser("install", aliases=["add", "i", "in", "ins"], add_help=False)
     p_install.add_argument("alias", nargs="?", default=None)
     p_install.add_argument("--name", dest="custom_dist_name", metavar="ALIAS")
+    p_install.add_argument("--url", dest="override_url", metavar="URL")
+    p_install.add_argument("--checksum", dest="override_checksum", metavar="SHA256")
+    p_install.add_argument("--strip-path-components", dest="override_strip",
+                           metavar="N", type=int)
     p_install.add_argument("-h", "--help", action="store_true")
 
     # remove

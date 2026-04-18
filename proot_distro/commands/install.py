@@ -362,13 +362,11 @@ def command_install(args, configs: dict) -> None:
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}The distribution is not available for CPU architecture '{distro_arch}'.{C['RST']}")
         sys.exit(1)
 
-    # Allow env override of URL/checksum.
-    url = os.environ.get("PD_OVERRIDE_TARBALL_URL", "") or expand_url(
-        arch_entry.url, cfg.version, distro_arch
-    )
-    checksum = os.environ.get("PD_OVERRIDE_TARBALL_SHA256", "") or arch_entry.checksum
-    if os.environ.get("PD_OVERRIDE_TARBALL_URL"):
-        checksum = os.environ.get("PD_OVERRIDE_TARBALL_SHA256", "")
+    override_url = getattr(args, "override_url", None)
+    override_checksum = getattr(args, "override_checksum", None)
+
+    url = override_url or expand_url(arch_entry.url, cfg.version, distro_arch)
+    checksum = override_checksum if override_url else (override_checksum or arch_entry.checksum)
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Installing {C['YELLOW']}{cfg.name}{C['CYAN']}...{C['RST']}")
 
@@ -411,19 +409,14 @@ def command_install(args, configs: dict) -> None:
 
         msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Extracting rootfs, please wait...{C['RST']}")
 
-        tarball_strip = cfg.tarball_strip
-        override_strip = os.environ.get("PD_OVERRIDE_TARBALL_STRIP_OPT")
-        if override_strip is not None:
-            try:
-                tarball_strip = int(override_strip)
-                if tarball_strip < 0:
-                    raise ValueError
-            except ValueError:
-                msg()
-                msg(f"{C['BRED']}Error: PD_OVERRIDE_TARBALL_STRIP_OPT must be a non-negative integer, got '{C['YELLOW']}{override_strip}{C['BRED']}'.{C['RST']}")
-                msg()
-                _cleanup()
-                sys.exit(1)
+        override_strip = getattr(args, "override_strip", None)
+        if override_strip is not None and override_strip < 0:
+            msg()
+            msg(f"{C['BRED']}Error: --strip-path-components must be a non-negative integer.{C['RST']}")
+            msg()
+            _cleanup()
+            sys.exit(1)
+        tarball_strip = override_strip if override_strip is not None else cfg.tarball_strip
 
         if cfg.distro_type == "termux":
             _install_termux_rootfs(archive_path, rootfs_dir, tarball_strip)

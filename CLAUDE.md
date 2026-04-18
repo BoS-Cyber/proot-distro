@@ -220,7 +220,7 @@ The optional `type` field in a config YAML selects the distribution type; it def
 
 All required positional arguments are declared `nargs='?'` in argparse so that missing arguments are caught manually rather than by argparse. `_REQUIRED_ARGS` in `cli.py` maps each canonical command to a list of `(arg_name, error_message)` pairs checked in order before dispatch. On failure: blank line, error message, then the command's help text (via `_HELP_COMMANDS`). `restore` handles its own missing-input error inside `command_restore()` (depends on stdin TTY state).
 
-`install` accepts `--name ALIAS` (stored as `args.custom_dist_name`) to install a distribution under a different alias. An empty string is rejected before any other validation. The environment variable `PD_OVERRIDE_TARBALL_STRIP_OPT` overrides `tarball_strip` from the config YAML at extraction time (equivalent to tar's `--strip-components`); must be a non-negative integer or the command exits with an error.
+`install` accepts `--name ALIAS` (stored as `args.custom_dist_name`) to install a distribution under a different alias. An empty string is rejected before any other validation. Additional options: `--url URL` overrides the tarball download URL (stored as `args.override_url`); `--checksum SHA256` overrides the integrity checksum (stored as `args.override_checksum`; when `--url` is given without `--checksum` the checksum is left empty, disabling verification); `--strip-path-components N` overrides `tarball_strip` from the config YAML (stored as `args.override_strip`), equivalent to tar's `--strip-components`, must be non-negative.
 
 `remove` accepts `-v`/`--verbose` to print each removed file and directory in real time as they are deleted.
 
