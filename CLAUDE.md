@@ -302,7 +302,12 @@ Per-command help text is in `_HELP_COMMANDS` dict (lambdas) in `proot_distro/com
 
 Both functions live in `commands/install.py` and share two module-level helpers: `_make_dir`, `_make_symlink`. Archive format is detected from file magic bytes by `_detect_archive_type()` (`PK\x03\x04` → zip, otherwise tar).
 
-`command_install()` catches `KeyboardInterrupt`: clears the TTY progress bar, prints `[!] Aborted by user.`, calls `_cleanup()` (removes partial rootfs dir and custom config file if `--name` was used), and exits. The `KeyboardInterrupt` clause is placed before `except Exception` because `KeyboardInterrupt` is a `BaseException`, not an `Exception`.
+`command_install()` has three exception handlers wrapping the entire install flow:
+- **`KeyboardInterrupt`**: clears TTY progress bar, prints `[!] Aborted by user.`, calls `_cleanup()`, exits.
+- **`(EOFError, OSError, tarfile.TarError)`**: clears TTY progress bar, prints `[!] Failed to install distribution: <exc>` and a note that the archive may be corrupted, calls `_cleanup()`, exits.
+- **`Exception`**: calls `_cleanup()` and re-raises (preserves traceback for unexpected errors).
+
+`_cleanup()` removes the partial rootfs dir and the custom config file if `--name` was used.
 
 **`_extract_tar`** — extracts tar archives (any compression, auto-detected via `r:*`):
 

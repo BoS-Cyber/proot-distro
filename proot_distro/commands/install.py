@@ -468,6 +468,16 @@ def command_install(args, configs: dict) -> None:
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Aborted by user.{C['RST']}")
         _cleanup()
         sys.exit(1)
+    except (EOFError, OSError, tarfile.TarError) as exc:
+        if sys.stderr.isatty():
+            sys.stderr.write("\r\033[K")
+            sys.stderr.flush()
+        msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Failed to install distribution: {exc}{C['RST']}")
+        msg()
+        msg(f"{C['BRED']}The archive may be corrupted or incompatible.{C['RST']}")
+        msg()
+        _cleanup()
+        sys.exit(1)
     except Exception:
         _cleanup()
         raise
