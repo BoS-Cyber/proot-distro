@@ -247,6 +247,8 @@ _HELP_COMMANDS = {
           "\n"
           f"  {C['GREEN']}--help             {C['CYAN']}- Show this help information.{C['RST']}\n"
           "\n"
+          f"  {C['GREEN']}--verbose          {C['CYAN']}- Show the log of deleted files.{C['RST']}\n"
+          "\n"
           f"{C['CYAN']}Be careful when using it because you will not be prompted for{C['RST']}\n"
           f"{C['CYAN']}confirmation and all data saved within the distribution will{C['RST']}\n"
           f"{C['CYAN']}instantly gone.{C['RST']}\n"

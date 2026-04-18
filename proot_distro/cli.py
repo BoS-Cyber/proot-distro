@@ -60,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     # remove
     p_remove = sub.add_parser("remove", aliases=["rm"], add_help=False)
     p_remove.add_argument("alias", nargs="?", default=None)
+    p_remove.add_argument("-v", "--verbose", action="store_true")
     p_remove.add_argument("-h", "--help", action="store_true")
 
     # rename

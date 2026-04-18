@@ -26,7 +26,7 @@ from proot_distro.colors import C, msg
 from proot_distro.config import is_bundled_config
 
 
-def _remove_path(path: str) -> bool:
+def _remove_path(path: str, on_remove=None) -> bool:
     """Remove path recursively, fixing permissions on the fly. Returns True on full success."""
     try:
         st = os.lstat(path)
@@ -43,6 +43,8 @@ def _remove_path(path: str) -> bool:
                     pass
         try:
             os.unlink(path)
+            if on_remove:
+                on_remove(path)
             return True
         except OSError:
             return False
@@ -61,12 +63,14 @@ def _remove_path(path: str) -> bool:
         return False
 
     for name in entries:
-        if not _remove_path(os.path.join(path, name)):
+        if not _remove_path(os.path.join(path, name), on_remove):
             ok = False
 
     if ok:
         try:
             os.rmdir(path)
+            if on_remove:
+                on_remove(path)
         except OSError:
             ok = False
 
@@ -76,6 +80,7 @@ def _remove_path(path: str) -> bool:
 def command_remove(args, configs: dict) -> None:
     distro_name = args.alias
     reset_mode = getattr(args, "_reset_mode", False)
+    verbose = getattr(args, "verbose", False)
 
     if distro_name not in configs:
         msg()
@@ -93,7 +98,13 @@ def command_remove(args, configs: dict) -> None:
         sys.exit(1)
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Wiping the rootfs of {C['YELLOW']}{configs[distro_name].name}{C['CYAN']}...{C['RST']}")
-    if not _remove_path(rootfs_dir):
+
+    on_remove = None
+    if verbose:
+        def on_remove(path):
+            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Removed: '{path}'{C['RST']}")
+
+    if not _remove_path(rootfs_dir, on_remove):
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Finished with errors. Some files probably were not deleted.{C['RST']}")
         sys.exit(1)
 
