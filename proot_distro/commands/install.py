@@ -118,9 +118,17 @@ def _extract_tar(archive_path: str, dest_dir: str,
 
     with tarfile.open(archive_path, 'r:*') as tf:
         # Pre-collect members to obtain the total for an accurate progress bar.
+        if use_tty:
+            sys.stderr.write(
+                f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] "
+                f"{C['CYAN']}Estimating progress...{C['RST']}")
+            sys.stderr.flush()
         members = [m for m in tf.getmembers()
                    if not (m.isblk() or m.ischr() or m.isfifo())]
         total = len(members)
+        if use_tty:
+            sys.stderr.write("\r\033[K")
+            sys.stderr.flush()
 
         # Hard links are deferred until all regular files have been written so
         # that shutil.copy2 always finds the source file already on disk.
