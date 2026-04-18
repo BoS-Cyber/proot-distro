@@ -175,6 +175,9 @@ def command_restore(args, configs: dict) -> None:
                         if os.path.isdir(old_dir):
                             pfx = f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}"
                             count = 0
+                            if use_tty:
+                                sys.stderr.write("\r\033[K")
+                                sys.stderr.flush()
                             for dp, dns, fns in os.walk(old_dir, topdown=False,
                                                         followlinks=False):
                                 for fname in fns:
@@ -185,7 +188,7 @@ def command_restore(args, configs: dict) -> None:
                                     count += 1
                                     if use_tty:
                                         sys.stderr.write(
-                                            f"\r\033[K{pfx}Removing old rootfs..."
+                                            f"\r{pfx}Removing old rootfs..."
                                             f" {count} files{C['RST']}")
                                         sys.stderr.flush()
                                 for dname in dns:
