@@ -18,13 +18,59 @@ You should have received a copy of the GNU General Public License
 along with this program. If not, see <http://www.gnu.org/licenses/>.
 """
 import os
-import shutil
 import stat
 import sys
 
 from proot_distro.constants import DISTRO_CONFIGS_DIR, INSTALLED_ROOTFS_DIR, PROGRAM_NAME
 from proot_distro.colors import C, msg
 from proot_distro.config import is_bundled_config
+
+
+def _remove_path(path: str) -> bool:
+    """Remove path recursively, fixing permissions on the fly. Returns True on full success."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return True
+
+    if not stat.S_ISDIR(st.st_mode):
+        if not stat.S_ISLNK(st.st_mode):
+            needed = stat.S_IRUSR | stat.S_IWUSR
+            if (st.st_mode & needed) != needed:
+                try:
+                    os.chmod(path, st.st_mode | needed)
+                except OSError:
+                    pass
+        try:
+            os.unlink(path)
+            return True
+        except OSError:
+            return False
+
+    needed = stat.S_IRWXU
+    if (st.st_mode & needed) != needed:
+        try:
+            os.chmod(path, st.st_mode | needed)
+        except OSError:
+            return False
+
+    ok = True
+    try:
+        entries = os.listdir(path)
+    except OSError:
+        return False
+
+    for name in entries:
+        if not _remove_path(os.path.join(path, name)):
+            ok = False
+
+    if ok:
+        try:
+            os.rmdir(path)
+        except OSError:
+            ok = False
+
+    return ok
 
 
 def command_remove(args, configs: dict) -> None:
@@ -47,16 +93,7 @@ def command_remove(args, configs: dict) -> None:
         sys.exit(1)
 
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Wiping the rootfs of {C['YELLOW']}{configs[distro_name].name}{C['CYAN']}...{C['RST']}")
-    # Restore permissions to ensure removal succeeds.
-    try:
-        for dirpath, dirnames, filenames in os.walk(rootfs_dir):
-            os.chmod(dirpath, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
-    except OSError:
-        pass
-
-    try:
-        shutil.rmtree(rootfs_dir)
-    except OSError:
+    if not _remove_path(rootfs_dir):
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Finished with errors. Some files probably were not deleted.{C['RST']}")
         sys.exit(1)
 
