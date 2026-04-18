@@ -93,6 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_login.add_argument("--no-sysvipc", dest="no_sysvipc", action="store_true")
     p_login.add_argument("--no-kill-on-exit", dest="no_kill_on_exit", action="store_true")
     p_login.add_argument("--no-arch-warning", dest="no_arch_warning", action="store_true")
+    p_login.add_argument("--emulator", dest="emulator", metavar="PATH")
     p_login.add_argument("--kernel", metavar="STRING")
     p_login.add_argument("--hostname", metavar="STRING")
     p_login.add_argument("--work-dir", dest="work_dir", metavar="PATH")

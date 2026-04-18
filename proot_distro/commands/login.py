@@ -271,7 +271,8 @@ def command_login(args, configs: dict) -> None:
     if target_arch != device_arch and not no_arch_warning and not supports_32bit():
         msg(f"{C['BRED']}Warning: CPU doesn't support 32-bit instructions, some software may not work.{C['RST']}")
 
-    emu_args = get_emulator_args(target_arch, device_arch)
+    emulator_override = getattr(args, "emulator", None) or ""
+    emu_args = get_emulator_args(target_arch, device_arch, emulator_override)
     need_emu = bool(emu_args)
 
     # Core proot flags.

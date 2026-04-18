@@ -22,7 +22,7 @@ import os
 import struct
 import sys
 
-from proot_distro.constants import PREFIX, PROOT_DISTRO_X64_EMULATOR, INSTALLED_ROOTFS_DIR
+from proot_distro.constants import PREFIX, INSTALLED_ROOTFS_DIR
 from proot_distro.colors import C, msg
 
 
@@ -110,7 +110,6 @@ _QEMU_BINS = {
     "riscv64": f"{PREFIX}/bin/qemu-riscv64",
     "x86_64":  f"{PREFIX}/bin/qemu-x86_64",
 }
-_BLINK_BIN = f"{PREFIX}/bin/blink"
 
 _QEMU_PKGS = {
     "aarch64": "qemu-user-aarch64",
@@ -121,45 +120,44 @@ _QEMU_PKGS = {
 }
 
 
-def get_emulator_args(distro_arch: str, device_arch: str) -> list:
-    """Return proot -q <emulator> args, or [] if no emulation needed."""
-    if distro_arch == device_arch:
-        return []
+def get_emulator_args(distro_arch: str, device_arch: str,
+                      emulator_override: str = "") -> list:
+    """Return proot -q <emulator> args, or [] if no emulation needed.
 
-    need_emu = True
-    # 64-bit host can run 32-bit guest natively.
-    if distro_arch == "arm" and device_arch == "aarch64" and supports_32bit():
-        need_emu = False
-    if distro_arch == "i686" and device_arch == "x86_64":
-        need_emu = False
-
-    if not need_emu:
-        return []
-
-    if distro_arch == "x86_64":
-        if PROOT_DISTRO_X64_EMULATOR == "BLINK":
-            emu_path = _BLINK_BIN
-        else:
-            emu_path = _QEMU_BINS.get("x86_64", "")
+    When emulator_override is given it is used as the emulator path directly,
+    bypassing default selection and native-run checks.
+    """
+    if emulator_override:
+        emu_path = emulator_override
+        if not os.path.isfile(emu_path) or not os.access(emu_path, os.X_OK):
+            msg()
+            msg(f"{C['BRED']}Error: emulator '{C['YELLOW']}{emu_path}{C['BRED']}' is not found or not executable.{C['RST']}")
+            msg()
+            sys.exit(1)
     else:
+        if distro_arch == device_arch:
+            return []
+
+        # 64-bit host can run 32-bit guest natively.
+        if distro_arch == "arm" and device_arch == "aarch64" and supports_32bit():
+            return []
+        if distro_arch == "i686" and device_arch == "x86_64":
+            return []
+
         emu_path = _QEMU_BINS.get(distro_arch, "")
+        if not emu_path:
+            msg()
+            msg(f"{C['BRED']}Error: unsupported architecture '{C['YELLOW']}{distro_arch}{C['BRED']}'. "
+                f"Valid values are: aarch64, arm, i686, riscv64, x86_64.{C['RST']}")
+            msg()
+            sys.exit(1)
 
-    if not emu_path:
-        msg()
-        msg(f"{C['BRED']}Error: unsupported architecture '{C['YELLOW']}{distro_arch}{C['BRED']}'. "
-            f"Valid values are: aarch64, arm, i686, riscv64, x86_64.{C['RST']}")
-        msg()
-        sys.exit(1)
-
-    if not os.path.isfile(emu_path) or not os.access(emu_path, os.X_OK):
-        if distro_arch == "x86_64" and PROOT_DISTRO_X64_EMULATOR == "BLINK":
-            pkg = "blink"
-        else:
+        if not os.path.isfile(emu_path) or not os.access(emu_path, os.X_OK):
             pkg = _QEMU_PKGS.get(distro_arch, f"qemu-user-{distro_arch}")
-        msg()
-        msg(f"{C['BRED']}Error: package '{C['YELLOW']}{pkg}{C['BRED']}' is not installed.{C['RST']}")
-        msg()
-        sys.exit(1)
+            msg()
+            msg(f"{C['BRED']}Error: package '{C['YELLOW']}{pkg}{C['BRED']}' is not installed.{C['RST']}")
+            msg()
+            sys.exit(1)
 
     args = ["-q", emu_path]
     # Extra bindings needed for QEMU to locate Android system libraries.
