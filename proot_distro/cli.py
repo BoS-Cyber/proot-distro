@@ -78,7 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_login = sub.add_parser("login", aliases=["sh"], add_help=False)
     p_login.add_argument("alias", nargs="?", default=None)
     p_login.add_argument("--user", default="root")
-    p_login.add_argument("--fix-low-ports", dest="fix_low_ports", action="store_true")
+    p_login.add_argument("--redirect-ports", dest="redirect_ports", action="store_true")
     p_login.add_argument("--isolated", action="store_true")
     p_login.add_argument("--termux-home", dest="termux_home", action="store_true")
     p_login.add_argument("--shared-tmp", dest="shared_tmp", action="store_true")

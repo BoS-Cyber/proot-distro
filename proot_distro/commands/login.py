@@ -173,7 +173,7 @@ def command_login(args, configs: dict) -> None:
     kernel_release = getattr(args, "kernel", DEFAULT_FAKE_KERNEL_RELEASE) or DEFAULT_FAKE_KERNEL_RELEASE
     hostname = getattr(args, "hostname", "localhost") or "localhost"
     login_wd = getattr(args, "work_dir", "") or ""
-    fix_low_ports = getattr(args, "fix_low_ports", False)
+    redirect_ports = getattr(args, "redirect_ports", False)
     isolated = getattr(args, "isolated", False)
     use_termux_home = getattr(args, "termux_home", False)
     shared_tmp = getattr(args, "shared_tmp", False)
@@ -390,7 +390,7 @@ def command_login(args, configs: dict) -> None:
 
         proot_args.append(f"--bind={src}:{dst}" if dst else f"--bind={src}")
 
-    if fix_low_ports:
+    if redirect_ports:
         proot_args.append("-p")
 
     proot_args += inner
