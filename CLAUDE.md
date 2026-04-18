@@ -226,6 +226,8 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 
 `login` accepts `--bind PATH[:PATH]` (repeatable). The source component is always resolved to an absolute path via `os.path.abspath` (so `.` and `..` are expanded). The destination component must not be `.` or `..` — such values are rejected with an error before proot is invoked. Options like `--bind` are parsed correctly regardless of whether `alias` appears before or after them on the command line (`login_cmd` uses `nargs='*'`, not `REMAINDER`).
 
+`list` accepts `--detailed` to show full per-distribution info (name, alias, version, installed status, description, architectures); without it, only `name < alias >` lines are printed.
+
 `backup` accepts `--compress TYPE` (choices: `gzip`, `bzip2`, `xz`, `none`; stored as `args.compression`) to force a specific compression algorithm, overriding extension-based detection. Applies to both file and stdout output.
 
 ### Colors
@@ -284,8 +286,9 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 - **Recursive-unlink**: on the first archive entry for a given distro's rootfs, the entire existing rootfs directory is cleared before any extraction begins. This ensures the restored rootfs contains exactly what the archive contains — no leftover files. The pre-clear walks bottom-up (`os.walk topdown=False`), unlinking files and `os.rmdir`-ing empty directories, with `shutil.rmtree` as a final safety net. Memory cost: one string per distro being restored (`cleared_rootfs` set), regardless of file count. On TTY, shows `[*] Removing old rootfs... N files` progress: `\r\033[K` is issued once before the loop (to clear any prior progress bar), then plain `\r` updates the counter in-place, then `\r\033[K` clears the line when done.
 - **Conflict handling**: within each extracted entry, existing files and symlinks at the destination are removed by `_remove_existing()` before writing; existing directories are merged when the incoming entry is also a directory, or removed with `shutil.rmtree` otherwise.
 - **Entry types**: regular files written with mode applied via `os.chmod`; symlinks created with `os.symlink`; hard links resolved within the same dest root via `os.link`; directories created with `os.makedirs` + `os.chmod`; block/character devices and FIFOs are silently skipped.
-- **Progress bar**: TTY-only, written to stderr. Seekable file: members pre-collected → accurate `[####----] XX%  N / Total files` bar. Streaming stdin: total unknown → `N files extracted...` counter. Progress is updated after each entry is fully written. Bar is cleared with `\r\033[K` on both success and error.
+- **Progress bar**: TTY-only, written to stderr. Seekable file: shows `[*] Estimating progress...` before pre-collecting members (cleared with `\r\033[K`), then accurate `[####----] XX%  N / Total files` bar. Streaming stdin: total unknown → `N files extracted...` counter. Progress is updated after each entry is fully written. Bar is cleared with `\r\033[K` on both success and error.
 - **CTRL-C**: `KeyboardInterrupt` is caught, the progress bar is cleared, no data is removed, and `[!] Aborted by user.` is printed.
+- **Errors**: `EOFError` (truncated/incomplete stream), `OSError`, and `tarfile.TarError` are caught; the progress bar is cleared and `[!] Failed to restore distribution: <exc>` is printed, followed by a note that the tarball may be corrupted.
 
 ### Fake sysdata
 
@@ -308,7 +311,7 @@ Both functions live in `commands/install.py` and share two module-level helpers:
 - **Symlinks** stored as-is. Block/character devices, FIFOs, sockets silently skipped.
 - **Path stripping**: `_stripped_name(name, strip)` removes the first `strip` components from both entry names and hard-link target names.
 - **`exclude_dev=True`**: skips any entry whose top-level component is `dev` (used for normal-type installs).
-- **Progress bar**: TTY-only, `[####----] XX%  N / Total files` format on stderr. Members are pre-collected for an accurate total. `_on_entry` is called once per member immediately after it is processed (skipped entries and unresolvable hard links counted inline; deferred hard links counted after the copy). Cleared with `\r\033[K` on completion.
+- **Progress bar**: TTY-only, `[####----] XX%  N / Total files` format on stderr. Before pre-collecting members, shows `[*] Estimating progress...` on stderr (cleared with `\r\033[K` once the total is known). `_on_entry` is called once per member immediately after it is processed (skipped entries and unresolvable hard links counted inline; deferred hard links counted after the copy). Cleared with `\r\033[K` on completion.
 
 **`_extract_zip`** — extracts ZIP archives (used for Termux bootstraps and any ZIP-format rootfs):
 
