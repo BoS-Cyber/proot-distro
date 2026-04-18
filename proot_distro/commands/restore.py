@@ -185,7 +185,7 @@ def command_restore(args, configs: dict) -> None:
                                     count += 1
                                     if use_tty:
                                         sys.stderr.write(
-                                            f"\r{pfx}Removing old rootfs..."
+                                            f"\r\033[K{pfx}Removing old rootfs..."
                                             f" {count} files{C['RST']}")
                                         sys.stderr.flush()
                                 for dname in dns:
