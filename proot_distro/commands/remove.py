@@ -46,12 +46,6 @@ def command_remove(args, configs: dict) -> None:
         msg()
         sys.exit(1)
 
-    if not reset_mode and not is_bundled_config(distro_name):
-        cfg_file = os.path.join(DISTRO_CONFIGS_DIR, distro_name + ".yaml")
-        if os.path.isfile(cfg_file):
-            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Deleting file '{cfg_file}'...{C['RST']}")
-            os.remove(cfg_file)
-
     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Wiping the rootfs of {C['YELLOW']}{configs[distro_name].name}{C['CYAN']}...{C['RST']}")
     # Restore permissions to ensure removal succeeds.
     try:
@@ -62,7 +56,14 @@ def command_remove(args, configs: dict) -> None:
 
     try:
         shutil.rmtree(rootfs_dir)
-        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Finished.{C['RST']}")
-    except OSError as exc:
+    except OSError:
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Finished with errors. Some files probably were not deleted.{C['RST']}")
         sys.exit(1)
+
+    if not reset_mode and not is_bundled_config(distro_name):
+        cfg_file = os.path.join(DISTRO_CONFIGS_DIR, distro_name + ".yaml")
+        if os.path.isfile(cfg_file):
+            msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Deleting file '{cfg_file}'...{C['RST']}")
+            os.remove(cfg_file)
+
+    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Finished.{C['RST']}")
