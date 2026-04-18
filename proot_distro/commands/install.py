@@ -315,6 +315,12 @@ def command_install(args, configs: dict) -> None:
     cfg = configs[distro_name]
     install_name = distro_name
 
+    if custom_dist_name is not None and not custom_dist_name:
+        msg()
+        msg(f"{C['BRED']}Error: distribution name can't be empty.{C['RST']}")
+        msg()
+        sys.exit(1)
+
     if custom_dist_name:
         if not _validate_alias(custom_dist_name):
             msg()
