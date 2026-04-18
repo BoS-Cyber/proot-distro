@@ -238,7 +238,7 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 
 ### Downloads
 
-`download_file()` uses `urllib.request` (no external tools). Retries up to 5 times with 5-second delay. On a TTY, shows an in-place progress bar (`\r`-based, cleared with `\r\033[K`) in the format `[*] [####----] 20%  1.3 MiB / 6.4 MiB`, followed by `[*] Finished downloading (N MiB).` on completion.
+`download_file()` uses `urllib.request` (no external tools). Retries up to 5 times with 5-second delay. On a TTY, shows an in-place progress bar (`\r`-based, cleared with `\r\033[K`) in the format `[*] [####----] 20%  1.3 MiB / 6.4 MiB`, followed by `[*] Finished downloading (N MiB).` on completion. On CTRL-C, clears the TTY progress bar, removes the partial `.tmp` file, and re-raises `KeyboardInterrupt` for the caller to handle.
 
 `sha256_file()` shows the same style of progress bar during integrity verification. The install flow messages are: `[*] Verifying rootfs checksum...` → progress → `[*] Integrity check passed.` (or `[!] Verification failure: downloaded file is corrupted.` on mismatch).
 
@@ -253,6 +253,7 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 - **Ownership**: uid/gid/uname/gname are zeroed for all entries. Extended attributes are not stored.
 - **Permission fix**: before archiving, a sequential walk ensures all dirs have `r-x` and all files have at least `r--` (executables keep their `x` bit) so tar can read them.
 - **Progress bar**: TTY-only, written to stderr in the format `[*] [####----] XX%  N / Total files`, updated after each entry is written. Bar is cleared with `\r\033[K` on both success and error.
+- **CTRL-C**: `KeyboardInterrupt` is caught, the progress bar is cleared, the partial output file is removed (file output only), and `[!] Aborted by user.` is printed.
 
 ### Restore
 
@@ -260,9 +261,11 @@ All required positional arguments are declared `nargs='?'` in argparse so that m
 
 - **Compression** is detected from file header magic bytes via `_detect_compression()`: gzip (`\x1f\x8b`), bzip2 (`BZh`), xz (`\xfd7zXZ\x00`), lzma legacy (`\x5d\x00` → `'xz'` mode; Python's `lzma.open` handles both XZ and LZMA formats transparently), or uncompressed (no match). For file input, the first 6 bytes are read before opening; detected mode opens as `r:{comp}`, unknown headers fall back to `r:*` (tarfile auto-detect). For stdin, `sys.stdin.buffer.peek(6)` is used (non-consuming on `BufferedReader`) and the stream is opened as `r|{comp}` — supporting `r|gz`, `r|bz2`, `r|xz`, or `r|`. Extension-based detection is not used.
 - **Entry routing**: each member's path is matched against `proot-distro/` (→ `configs_parent`) or `installed-rootfs/` (→ `rootfs_parent`); anything else is silently skipped.
-- **Conflict handling**: existing files and symlinks at the destination are removed before extraction; existing directories are merged (not replaced) when the incoming entry is also a directory, or removed with `shutil.rmtree` otherwise.
+- **Recursive-unlink**: on the first archive entry for a given distro's rootfs, the entire existing rootfs directory is cleared before any extraction begins. This ensures the restored rootfs contains exactly what the archive contains — no leftover files. The pre-clear walks bottom-up (`os.walk topdown=False`), unlinking files and `os.rmdir`-ing empty directories, with `shutil.rmtree` as a final safety net. Memory cost: one string per distro being restored (`cleared_rootfs` set), regardless of file count. On TTY, shows `[*] Removing old rootfs... N files` progress: `\r\033[K` is issued once before the loop (to clear any prior progress bar), then plain `\r` updates the counter in-place, then `\r\033[K` clears the line when done.
+- **Conflict handling**: within each extracted entry, existing files and symlinks at the destination are removed by `_remove_existing()` before writing; existing directories are merged when the incoming entry is also a directory, or removed with `shutil.rmtree` otherwise.
 - **Entry types**: regular files written with mode applied via `os.chmod`; symlinks created with `os.symlink`; hard links resolved within the same dest root via `os.link`; directories created with `os.makedirs` + `os.chmod`; block/character devices and FIFOs are silently skipped.
 - **Progress bar**: TTY-only, written to stderr. Seekable file: members pre-collected → accurate `[####----] XX%  N / Total files` bar. Streaming stdin: total unknown → `N files extracted...` counter. Progress is updated after each entry is fully written. Bar is cleared with `\r\033[K` on both success and error.
+- **CTRL-C**: `KeyboardInterrupt` is caught, the progress bar is cleared, no data is removed, and `[!] Aborted by user.` is printed.
 
 ### Fake sysdata
 
@@ -275,6 +278,8 @@ Per-command help text is in `_HELP_COMMANDS` dict (lambdas) in `proot_distro/com
 ### Install extraction (`_extract_tar`, `_extract_zip`)
 
 Both functions live in `commands/install.py` and share two module-level helpers: `_make_dir`, `_make_symlink`. Archive format is detected from file magic bytes by `_detect_archive_type()` (`PK\x03\x04` → zip, otherwise tar).
+
+`command_install()` catches `KeyboardInterrupt`: clears the TTY progress bar, prints `[!] Aborted by user.`, calls `_cleanup()` (removes partial rootfs dir and custom config file if `--name` was used), and exits. The `KeyboardInterrupt` clause is placed before `except Exception` because `KeyboardInterrupt` is a `BaseException`, not an `Exception`.
 
 **`_extract_tar`** — extracts tar archives (any compression, auto-detected via `r:*`):
 
