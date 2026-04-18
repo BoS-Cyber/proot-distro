@@ -375,7 +375,20 @@ def command_login(args, configs: dict) -> None:
 
     # Custom bindings.
     for bnd in custom_binds:
-        proot_args.append(f"--bind={bnd}")
+        if ":" in bnd:
+            src, dst = bnd.split(":", 1)
+        else:
+            src, dst = bnd, None
+
+        src = os.path.abspath(src)
+
+        if dst in (".", ".."):
+            msg()
+            msg(f"{C['BRED']}Error: '.' and '..' are not allowed as binding destination.{C['RST']}")
+            msg()
+            sys.exit(1)
+
+        proot_args.append(f"--bind={src}:{dst}" if dst else f"--bind={src}")
 
     if fix_low_ports:
         proot_args.append("-p")
