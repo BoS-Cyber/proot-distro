@@ -146,9 +146,17 @@ def command_restore(args, configs: dict) -> None:
         with tarfile.open(**open_kwargs) as tf:
             if tarball:
                 # Seekable: pre-collect members for an accurate total count.
+                if use_tty:
+                    sys.stderr.write(
+                        f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] "
+                        f"{C['CYAN']}Estimating progress...{C['RST']}")
+                    sys.stderr.flush()
                 all_members = [m for m in tf.getmembers()
                                if not (m.isblk() or m.ischr() or m.isfifo())]
                 total = len(all_members)
+                if use_tty:
+                    sys.stderr.write("\r\033[K")
+                    sys.stderr.flush()
             else:
                 all_members = tf   # lazy iterator
                 total = 0
