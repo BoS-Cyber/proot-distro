@@ -70,7 +70,7 @@ def command_copy(args, configs: dict) -> None:
             sys.exit(1)
 
     def _verbose_copy2(src, dst, *, follow_symlinks=True):
-        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Copying: '{src}'{C['RST']}")
+        msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Copying: '{src}' -> '{dst}'{C['RST']}")
         return shutil.copy2(src, dst, follow_symlinks=follow_symlinks)
 
     try:
@@ -94,7 +94,7 @@ def command_copy(args, configs: dict) -> None:
                                 copy_function=copy_fn)
             else:
                 if verbose:
-                    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Copying: '{src_path}'{C['RST']}")
+                    msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Copying: '{src_path}' -> '{dest_path}'{C['RST']}")
                 shutil.copy2(src_path, dest_path)
     except KeyboardInterrupt:
         if sys.stderr.isatty():
