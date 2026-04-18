@@ -107,6 +107,7 @@ def command_restore(args, configs: dict) -> None:
 
     use_tty = sys.stderr.isatty()
     done = 0
+    cleared_rootfs: set = set()  # distro names whose old rootfs has been pre-cleared
 
     def _on_entry(total: int) -> None:
         nonlocal done
@@ -161,6 +162,19 @@ def command_restore(args, configs: dict) -> None:
                                          rootfs_parent, rootfs_base)
                 if dest is None:
                     continue
+
+                # On the first entry for a given distro's rootfs, clear the
+                # existing rootfs directory entirely so that files absent from
+                # the archive are not left behind (recursive-unlink semantics).
+                if dest_root == rootfs_parent:
+                    rel = os.path.relpath(dest, INSTALLED_ROOTFS_DIR)
+                    parts = rel.split(os.sep)
+                    if parts and parts[0] not in ('', '..') \
+                            and parts[0] not in cleared_rootfs:
+                        old_dir = os.path.join(INSTALLED_ROOTFS_DIR, parts[0])
+                        if os.path.isdir(old_dir):
+                            shutil.rmtree(old_dir, ignore_errors=True)
+                        cleared_rootfs.add(parts[0])
 
                 _remove_existing(dest, member)
 
