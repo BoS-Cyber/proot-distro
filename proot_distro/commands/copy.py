@@ -96,6 +96,12 @@ def command_copy(args, configs: dict) -> None:
                 if verbose:
                     msg(f"{C['BLUE']}[{C['GREEN']}*{C['BLUE']}] {C['CYAN']}Copying: '{src_path}'{C['RST']}")
                 shutil.copy2(src_path, dest_path)
+    except KeyboardInterrupt:
+        if sys.stderr.isatty():
+            sys.stderr.write("\r\033[K")
+            sys.stderr.flush()
+        msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Aborted by user.{C['RST']}")
+        sys.exit(1)
     except OSError as exc:
         msg(f"{C['BLUE']}[{C['RED']}!{C['BLUE']}] {C['CYAN']}Failure.{C['RST']}")
         msg()
